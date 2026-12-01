@@ -10,7 +10,7 @@ export function createDispatch({pending,claim,status,progress,submit,fail,prompt
   function taskPrompt(task,retry=false){
     const instructions=[
       `Из панели AI Assistant в Р7 поступила новая задача. Документ: ${task.title}. Сценарий: ${task.scenario}.`,
-      'Вызови r7_ai_host_get_task и следуй resultContract именно этой задачи; не переноси требования прошлых задач чата.'
+      'Вызови r7_ai_host_get_task с taskId из этого сообщения и следуй resultContract именно этой задачи; не переноси требования прошлых задач чата.'
     ];
     if(task.scenario==='image'){
       if(retry)instructions.push('Это единственный повтор после сбоя подключения. Выполни генерацию один раз.');
@@ -34,7 +34,7 @@ export function createDispatch({pending,claim,status,progress,submit,fail,prompt
         if(stopped||listener!==chatId){await fail({...meta,...t},'Приём задач остановлен в GigaCowork');return;}
         active={...meta,...t,chatId,started:Date.now()};bindings.set(chatId,active);
         // Prompt uncertainty must not cause duplicate task dispatch.
-        try{await prompt(chatId,taskPrompt(active));}catch(e){if(active?.id===t.id){await fail(active,'Не удалось передать задачу в чат GigaCowork: '+e.message);bindings.delete(chatId);active=null;}}
+        try{await prompt(chatId,taskPrompt(active),active);}catch(e){if(active?.id===t.id){await fail(active,'Не удалось передать задачу в служебную сессию: '+e.message);bindings.delete(chatId);active=null;}}
       }}
     }catch(_){/* Closed panels and unavailable Bridge are retried without rerouting active work. */}finally{running=false;schedule();}
   }
@@ -42,13 +42,13 @@ export function createDispatch({pending,claim,status,progress,submit,fail,prompt
   return {
     listen(chatId){if(listener&&listener!==chatId)throw Error('Другой чат уже принимает задачи AI Assistant');listener=chatId;stopped=false;if(!timer&&!running)schedule();return {ok:true,automaticDelivery:true};},
     async stop(chatId){if(listener!==chatId)return;stopped=true;clearTimeout(timer);timer=null;listener=null;if(active){try{await fail(active,'Приём задач остановлен в GigaCowork');}catch(_){}bindings.delete(chatId);active=null;}},
-    async get(chatId){if(!bindings.has(chatId)){const last=[...completed.values()].filter(r=>r.chatId===chatId).at(-1);if(last)return {...last.receipt,listenerActive:listener===chatId,instructions:listener===chatId?'Предыдущий результат уже доставлен. Новая задача ещё не назначена; повторный r7_ai_host_listen не требуется.':'Предыдущий результат доставлен. Приём остановлен; для новых задач вызовите r7_ai_host_listen.'};}const b=binding(chatId);if((await status(b)).state!=='working')throw Error('Задача уже завершена или отменена');return {id:b.id,sessionId:b.sessionId,documentTitle:b.documentTitle,scenario:b.scenario,scope:b.scope,text:b.text,prompt:b.prompt,style:b.style,formatting:b.formatting,imageSourceTaskId:b.imageSourceTaskId,resultContract:formatContract(b)};},
+    async get(chatId,taskId){if(!bindings.has(chatId)){const last=taskId===undefined?[...completed.values()].filter(r=>r.chatId===chatId).at(-1):completed.get(receiptKey(chatId,taskId));if(last)return {...last.receipt,listenerActive:listener===chatId,instructions:listener===chatId?'Предыдущий результат уже доставлен. Новая задача ещё не назначена; повторный r7_ai_host_listen не требуется.':'Предыдущий результат доставлен. Приём остановлен; для новых задач вызовите r7_ai_host_listen.'};}const b=binding(chatId,taskId);if((await status(b)).state!=='working')throw Error('Задача уже завершена или отменена');return {id:b.id,sessionId:b.sessionId,documentTitle:b.documentTitle,scenario:b.scenario,scope:b.scope,text:b.text,prompt:b.prompt,style:b.style,formatting:b.formatting,imageSourceTaskId:b.imageSourceTaskId,resultContract:formatContract(b)};},
     async progress(chatId,id,message){return progress(binding(chatId,id),message);},
     async retryImage(task){
       if(active!==task||submitting.has(task))return;
       const remote=await status(task);
       if(remote.state!=='working'||active!==task||submitting.has(task))return;
-      await prompt(task.chatId,taskPrompt(task,true));
+      await prompt(task.chatId,taskPrompt(task,true),task);
     },
     async submit(chatId,id,result){const previous=completed.get(receiptKey(chatId,id));if(previous){if(previous.hash!==fingerprint(result))throw Error('Задача '+id+' уже доставлена в панель. Изменённый ответ не заменяет принятый результат; отправьте новую задачу из Р7.');return {...previous.receipt,alreadyDelivered:true,listenerActive:listener===chatId};}const b=binding(chatId,id);if(submitting.has(b))throw Error('Этот результат уже отправляется. Дождитесь подтверждения перед повтором.');submitting.add(b);try{let r;try{r=await submit(b,result);}catch(e){let remote;try{remote=await status(b);}catch(_){}if(!remote?.delivery||remote.submissionHash!==fingerprint(result))throw e;r=remote.delivery;}const receipt={...r,ok:true,taskId:id,documentTitle:b.documentTitle||b.title,state:r.state||'ready',delivered:true,listenerActive:listener===chatId,resultKind:result.kind,resultCharacters:result.kind==='text'?result.text.length:undefined};remember(chatId,id,fingerprint(result),receipt);if(bindings.get(chatId)===b)bindings.delete(chatId);if(active===b)active=null;return receipt;}finally{submitting.delete(b);}},
     async fail(chatId,id,reason){const b=binding(chatId,id),r=await fail(b,reason);bindings.delete(chatId);active=null;return r;},

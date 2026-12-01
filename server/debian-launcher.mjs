@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { loaderFile, registerHost } from './debian-register.mjs';
 import { startLauncher } from './on-demand-launcher.mjs';
+import { loadDebianEndpoints } from './debian-endpoints.mjs';
 
 if (process.platform !== 'linux' || process.getuid() === 0) throw Error('Запустите помощник под пользователем рабочего стола Debian.');
 const { backend, appName } = JSON.parse(await readFile(new URL('../debian-variant.json', import.meta.url), 'utf8'));
@@ -71,11 +72,13 @@ if (action === 'desktop-login') {
   const { file } = await registration(action === 'unregister');
   console.log(file);
 } else if (action === 'serve') {
+  const { hostPort, launcherPort } = await loadDebianEndpoints(backend);
   await registration();
   await startLauncher({
     appName,
+    port: launcherPort,
     async ready() {
-      const response = await fetch('http://127.0.0.1:47847/health', { signal: AbortSignal.timeout(1000) });
+      const response = await fetch('http://127.0.0.1:' + hostPort + '/health', { signal: AbortSignal.timeout(1000) });
       if (!response.ok) return false;
       const health = await response.json();
       return health.service === 'r7-ai-assistant-host' && health.backend === backend;

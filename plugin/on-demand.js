@@ -12,7 +12,7 @@
     showStatus('Запускаем AI Assistant…');
     let response;
     try {
-      response = await fetch('http://127.0.0.1:47848/start', {
+      response = await fetch(window.AILocalConnection.launcherUrl + '/start', {
         method: 'POST',
         headers: { 'X-R7-Launch': '1' },
         signal: AbortSignal.timeout(45000)

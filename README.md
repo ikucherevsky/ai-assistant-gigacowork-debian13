@@ -1,11 +1,11 @@
 # AI Assistant для Р7-Офис и GigaCowork на Debian 13
 
-Версия `0.3.1+debian13.1`. Комплект предназначен для настольного Р7-Офис с редакторами DOCX и PPTX.
+Версия `0.3.2+debian13.1`. Комплект предназначен для настольного Р7-Офис с редакторами DOCX и PPTX.
 
 ## Комплект и права
 
-- `r7-ai-assistant-r7-plugins_0.3.1+debian13.1_all.deb` устанавливает панель и боковую кнопку в `/opt/r7-office/desktopeditors/editors/sdkjs-plugins/`.
-- `r7-ai-assistant-host-gigacowork_0.3.1+debian13.1_all.deb` устанавливает Host с MCP и его зависимости в `/usr/share/r7-ai-assistant-host-gigacowork/`, пользовательскую службу systemd и запись автозапуска графической сессии.
+- `r7-ai-assistant-r7-plugins_0.3.2+debian13.1_all.deb` устанавливает панель и боковую кнопку в `/opt/r7-office/desktopeditors/editors/sdkjs-plugins/`.
+- `r7-ai-assistant-host-gigacowork_0.3.2+debian13.1_all.deb` устанавливает Host с MCP и его зависимости в `/usr/share/r7-ai-assistant-host-gigacowork/`, пользовательскую службу systemd и запись автозапуска графической сессии.
 - ZIP содержит оба DEB, эту инструкцию и `SHA256SUMS`.
 
 Системные файлы принадлежат `root:root`. Каталоги имеют режим `0755`, файлы — `0644`. Обычному пользователю доступна регистрация Host в его профиле. Установка проверяет системный каталог Р7 и права на него. [Документация Р7 по установке плагинов](https://support.r7-office.ru/desktop-editors/developers-de/plugins/get-started-plugins-and-macros/plugin-install/)
@@ -17,7 +17,7 @@
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo apt install ./r7-ai-assistant-r7-plugins_0.3.1+debian13.1_all.deb ./r7-ai-assistant-host-gigacowork_0.3.1+debian13.1_all.deb
+sudo apt install ./r7-ai-assistant-r7-plugins_0.3.2+debian13.1_all.deb ./r7-ai-assistant-host-gigacowork_0.3.2+debian13.1_all.deb
 sudo dpkg -V r7-ai-assistant-r7-plugins r7-ai-assistant-host-gigacowork
 ```
 
@@ -67,7 +67,7 @@ curl -fsS http://127.0.0.1:47847/health
 ss -lntp '( sport = :47847 or sport = :47848 )'
 ```
 
-В `/health` ожидаются `"ok":true`, версия `0.3.1+debian13.1` и `"backend":"gigacowork"`. Оба порта слушают `127.0.0.1`.
+В `/health` ожидаются `"ok":true`, версия `0.3.2+debian13.1` и `"backend":"gigacowork"`. Оба порта слушают `127.0.0.1`.
 
 | Проверка | Действия и ожидаемый результат |
 | --- | --- |
@@ -80,7 +80,21 @@ ss -lntp '( sport = :47847 or sport = :47848 )'
 
 Для отладки запустите `/opt/r7-office/desktopeditors/DesktopEditors --ascdesktop-support-debug-info`. В DevTools откройте **Network**. При холодном старте проверьте `/start`, затем `/pair` и `/heartbeat`. При 403 из Р7 проверьте одинаковый UID и возможность чтения `/proc` внутри GigaCowork. Для отчёта сохраните статусы и версии, исключив токены и содержимое документов. [Отладка Р7 в Linux](https://support.r7-office.ru/desktop-editors/developers-de/debugging-de/debugging-linux/)
 
-## 4. Обновление и удаление
+
+## 4. Настройка локальных портов
+
+По умолчанию Host использует `47847`, помощник запуска использует `47848`. Оба слушают адрес `127.0.0.1`. При конфликте портов администратор задаёт одинаковые значения в двух файлах:
+
+```bash
+sudoedit /etc/r7-ai-assistant-gigacowork/endpoints.json
+sudoedit '/opt/r7-office/desktopeditors/editors/sdkjs-plugins/{B23577B0-9BD5-45E7-A218-1D2F22057BF4}/connection-config.js'
+```
+
+Для `endpoints.json` пример содержимого — `{"hostPort": 47917, "launcherPort": 47918}`. В `connection-config.js` измените числа в объекте `window.AILocalPorts`. Выберите два разных свободных порта от 1024 до 65535. Оба файла регистрируются в dpkg как конфигурационные.
+
+Полностью закройте Р7 и GigaCowork. Выполните `systemctl --user restart r7-ai-assistant-gigacowork-launcher.service`, запустите Р7 и откройте AI Assistant. Для этого примера проверьте `curl -fsS http://127.0.0.1:47917/health`.
+
+## 5. Обновление и удаление
 
 Перед обновлением закройте Р7 и GigaCowork и остановите службу. Установите DEB новой версии, затем повторно войдите в графическую сессию или запустите `desktop-login` из раздела 1.
 
@@ -100,4 +114,3 @@ sudo apt remove r7-ai-assistant-host-gigacowork r7-ai-assistant-r7-plugins
 ## Сборка из исходников
 
 В корне репозитория выполните npm ci --omit=dev --ignore-scripts. Затем соберите этот комплект командой python3 packaging/debian/build.py gigacowork releases. Для проверок предусмотрены npm test и npm run qa:cdp.
-

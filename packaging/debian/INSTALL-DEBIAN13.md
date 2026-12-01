@@ -80,7 +80,22 @@ ss -lntp '( sport = :47847 or sport = :47848 )'
 
 Для отладки запустите `/opt/r7-office/desktopeditors/DesktopEditors --ascdesktop-support-debug-info`. В DevTools откройте **Network**. При холодном старте проверьте `/start`, затем `/pair` и `/heartbeat`. При 403 из Р7 проверьте одинаковый UID и возможность чтения `/proc` внутри @APP@. Для отчёта сохраните статусы и версии, исключив токены и содержимое документов. [Отладка Р7 в Linux](https://support.r7-office.ru/desktop-editors/developers-de/debugging-de/debugging-linux/)
 
-## 4. Обновление и удаление
+@DIAGNOSTICS@
+
+## 4. Настройка локальных портов
+
+По умолчанию Host использует `47847`, помощник запуска использует `47848`. Оба слушают адрес `127.0.0.1`. При конфликте портов администратор задаёт одинаковые значения в двух файлах:
+
+```bash
+sudoedit /etc/r7-ai-assistant-@BACKEND@/endpoints.json
+sudoedit '/opt/r7-office/desktopeditors/editors/sdkjs-plugins/{B23577B0-9BD5-45E7-A218-1D2F22057BF4}/connection-config.js'
+```
+
+Для `endpoints.json` пример содержимого — `{"hostPort": 47917, "launcherPort": 47918}`. В `connection-config.js` измените числа в объекте `window.AILocalPorts`. Выберите два разных свободных порта от 1024 до 65535. Оба файла регистрируются в dpkg как конфигурационные.
+
+Полностью закройте Р7 и @APP@. Выполните `systemctl --user restart r7-ai-assistant-@BACKEND@-launcher.service`, запустите Р7 и откройте AI Assistant. Для этого примера проверьте `curl -fsS http://127.0.0.1:47917/health`.
+
+## 5. Обновление и удаление
 
 Перед обновлением закройте Р7 и @APP@ и остановите службу. Установите DEB новой версии, затем повторно войдите в графическую сессию или запустите `desktop-login` из раздела 1.
 

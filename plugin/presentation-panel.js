@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const base = 'http://127.0.0.1:47847';
+  const base = window.AILocalConnection.hostUrl;
   const panelId = crypto.randomUUID();
   let session, task, target, baseline, timer, heartbeat;
   let imageHistory = [], refining = false, previousImage, missingTarget = false;
@@ -37,6 +37,7 @@
     list.disabled = busy;
   }
   async function api(path, method = 'GET', payload) {
+    if (window.AILocalConnection.error) throw Error(window.AILocalConnection.error);
     const headers = session ? { Authorization: 'Bearer ' + session.pluginToken } : {};
     if (payload !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(base + path, { method, headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(20000) }).catch(() => {
@@ -217,7 +218,7 @@
         restorePreviousImage();
         taskStatus(message, true);
       } else if (task.state === 'cancelled') taskStatus('Задача отменена.');
-      else if (active()) status(task.progress?.at(-1)?.message || (session?.backend === 'multitool' ? 'MultiTool' : 'GigaCowork') + ' обрабатывает запрос.');
+      else if (active()) status(task.state === 'queued' ? 'Задача в очереди.' : task.progress?.at(-1)?.message || 'Задача в работе.');
     } catch (error) {
       if (task?.id !== id || task.state === 'cancelled' || (!session && task.state === 'failed')) return;
       if(error.status===401&&active()){ task.state='failed'; task.error=error.message; AIRequestHistory.remember(task); session=undefined; clearInterval(heartbeat); restorePreviousImage(); taskStatus(error.message,true); }

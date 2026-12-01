@@ -3,6 +3,7 @@ import {solutionVersion} from './version.mjs';
 import {richResult} from './rich-result.mjs';
 import {shortDocumentName,availableDocumentName} from './document-name.mjs';
 import {deliveryForTask} from './result-receipt.mjs';
+import {recordTaskStage,taskStages} from './task-diagnostics.mjs';
 import http from 'node:http';
 import {randomInt,randomUUID} from 'node:crypto';
 import {join} from 'node:path';
@@ -53,6 +54,34 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
     if(reserve)openingNames.set(filename,Date.now()+30000);
     return filename;
   }
+  const worker = {
+    pending() {
+      hostSeen=Date.now();
+      return [...store.sessions.values()].filter(s=>!s.testing&&!s.closed&&Date.now()-s.seen<store.ttl)
+        .flatMap(s=>store.pending(s).filter(t=>t.state==='queued').map(t=>({
+          id:t.id,title:s.title,scenario:t.scenario,created:t.created,sessionId:s.id,
+          mcpUrl:`http://127.0.0.1:${server.address().port}/mcp`,mcpToken:s.mcpToken
+        }))).sort((a,b)=>a.created-b.created);
+    },
+    status(sessionId, taskId) {
+      hostSeen=Date.now();
+      const session=store.sessions.get(sessionId);
+      if(!session)throw Object.assign(Error('Исходная панель закрыта'),{status:410});
+      store.auth(session.mcpToken,'mcp');
+      const t=session.tasks.find(task=>task.id===taskId);
+      if(!t)throw Object.assign(Error('Задача отсутствует в этой вкладке'),{status:410});
+      return {id:t.id,state:t.state,...(['ready','applied'].includes(t.state)&&t.result
+        ?{submissionHash:t.submissionHash,delivery:deliveryForTask(t)}:{})};
+    },
+    mcp(token) {
+      return createMcp(store,store.auth(token,'mcp'));
+    },
+    note(binding,stage,httpStatus) {
+      const session=store.auth(binding.mcpToken,'mcp');
+      if(session.id!==binding.sessionId)return;
+      recordTaskStage(store.find(session,binding.id),stage,httpStatus);
+    }
+  };
   const server=http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
     const qaOrigin=qaWeb&&origin===`http://127.0.0.1:${server.address().port}`;
@@ -86,16 +115,15 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
       if(url.pathname.startsWith('/host/')){
         if(!equal(token,hostToken))return json({error:'Host не авторизован'},401);
         if(req.method!=='GET')return json({error:'Метод не поддерживается'},405);
-        if(url.pathname==='/host/pending'){hostSeen=Date.now();return json([...store.sessions.values()].filter(s=>!s.testing&&!s.closed&&Date.now()-s.seen<store.ttl).flatMap(s=>store.pending(s).filter(t=>t.state==='queued').map(t=>({id:t.id,title:s.title,scenario:t.scenario,created:t.created,sessionId:s.id,mcpUrl:`http://127.0.0.1:${server.address().port}/mcp`,mcpToken:s.mcpToken}))).sort((a,b)=>a.created-b.created));}
+        if(url.pathname==='/host/pending')return json(worker.pending());
         const target=url.pathname.match(/^\/host\/tasks\/([a-f0-9-]+)\/([a-f0-9-]+)$/);
         if(!target)throw Error('Неизвестный маршрут host');
-        hostSeen=Date.now();
-        const s=store.sessions.get(target[1]);if(!s)throw Error('Исходная панель закрыта');store.auth(s.mcpToken,'mcp');const t=store.find(s,target[2]);return json({id:t.id,state:t.state,...(['ready','applied'].includes(t.state)&&t.result?{submissionHash:t.submissionHash,delivery:deliveryForTask(t)}:{})});
+        return json(worker.status(target[1],target[2]));
       }
       if(url.pathname==='/mcp'){
-        const s=store.auth(token,'mcp');
+        const mcp=worker.mcp(token);
         const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
-        const mcp=createMcp(store,s);res.on('close',()=>{transport.close();mcp.close();});await mcp.connect(transport);await transport.handleRequest(req,res,body);return;
+        res.on('close',()=>{transport.close();mcp.close();});await mcp.connect(transport);await transport.handleRequest(req,res,body);return;
       }
       const s=store.auth(token,'plugin');
       if(req.method==='POST'&&url.pathname==='/heartbeat'){
@@ -123,7 +151,13 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
       const t=store.find(s,match[1]);
       if(req.method==='POST'&&match[2]==='cancel')return json(store.cancel(s,t.id));
       if(req.method==='POST'&&match[2]==='applied'){if(!['ready','applied'].includes(t.state))throw Error('Результат недоступен');t.state='applied';return json({ok:true});}
-      if(req.method==='GET'&&!match[2]){const {claim,...publicTask}=t;return json(publicTask);}
+      if(req.method==='GET'&&!match[2]){
+        if(ensureListener&&!s.testing&&t.state==='queued'&&Date.now()-t.created>=60000&&Date.now()-hostSeen>=60000){
+          t.state='failed';
+          t.error='Приёмник в MultiTool не забрал задачу. Перезапустите MultiTool и откройте рабочую область.';
+        }
+        const {claim,...publicTask}=t;return json({...publicTask,diagnostics:taskStages(t)});
+      }
       if(!['ready','applied'].includes(t.state)||!t.result)throw Error('Результат недоступен');
       if(req.method==='POST'&&match[2]==='save-dialog'){
         const receivedAt=Date.now(),r=t.result,ext=r.kind==='slides'?'pptx':r.kind==='image'?(r.data.startsWith('data:image/png')?'png':'jpg'):'docx';
@@ -181,5 +215,5 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
     namesTimer.unref();
     void Promise.allSettled([prepareSaveDialog(),refreshNames()]);
   }
-  return {server,store,code,hostToken,instanceId,startedAt,url:`http://127.0.0.1:${server.address().port}`,close};
+  return {server,store,code,hostToken,worker,instanceId,startedAt,url:`http://127.0.0.1:${server.address().port}`,close};
 }

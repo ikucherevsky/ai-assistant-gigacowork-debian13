@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:47847 http://127.0.0.1:47848; object-src 'none'; base-uri 'none'">
-<title>AI Assistant</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:*; object-src 'none'; base-uri 'none'">
+<title>AI Assistant</title><script src="connection-config.js"></script><script src="local-endpoints.js"></script>
 <link rel="stylesheet" href="styles.css?v=acceptance-fixes">
 <script src="assets/plugins.js"></script><script defer src="panel-lifetime.js?v=launch-on-open"></script><script defer src="on-demand.js?v=launch-on-open"></script>
 <script defer src="format-model.js"></script>
@@ -15,7 +15,7 @@
 <script defer src="request-history.js?v=compact-status"></script>
 <script defer src="presentation-native.js?v=slide-apply"></script>
 <script defer src="presentation-preview.js?v=slide-apply"></script>
-<script defer src="presentation-panel.js?v=launch-on-open"></script>
+<script defer src="presentation-panel.js?v=queue-status"></script>
 <script defer src="editor-theme.js"></script>
 <script defer src="native-header.js?v=top-launch"></script>
 </head><body class="presentation-panel">

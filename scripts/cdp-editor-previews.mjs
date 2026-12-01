@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
 export async function checkEditorPreviews({ call, evaluate, until }) {
-  const scripts = ['preview.js', 'presentation-preview.js', 'presentation-native.js', 'on-demand.js'];
+  const scripts = ['connection-config.js', 'local-endpoints.js', 'preview.js', 'presentation-preview.js', 'presentation-native.js', 'on-demand.js'];
   const page = '<!doctype html><meta charset="utf-8"><div id="current-plugin-box"></div>' +
     '<iframe src="/panel"></iframe>';
   const panel = '<!doctype html><meta charset="utf-8">' +
@@ -13,7 +13,8 @@ export async function checkEditorPreviews({ call, evaluate, until }) {
   const files = new Map([['/', ['text/html', page]], ['/panel', ['text/html', panel]]]);
   for (const name of [...scripts, 'preview.css']) {
     const type = name.endsWith('.css') ? 'text/css' : 'text/javascript';
-    files.set('/' + name, [type, await readFile(new URL('../plugin/' + name, import.meta.url))]);
+    const source = await readFile(new URL('../plugin/' + name, import.meta.url), 'utf8');
+    files.set('/' + name, [type, name === 'connection-config.js' ? source.replace('47847', '47917').replace('47848', '47918') : source]);
   }
   const server = createServer((request, response) => {
     const file = files.get(request.url.split('?')[0]);
@@ -111,7 +112,7 @@ export async function checkEditorPreviews({ call, evaluate, until }) {
       let pairing = 0, launch = 0;
       const request = panel.fetch;
       panel.fetch = async (url, options) => {
-        if (url !== 'http://127.0.0.1:47848/start' || options.headers['X-R7-Launch'] !== '1') throw Error('Wrong launch request');
+        if (url !== 'http://127.0.0.1:47918/start' || options.headers['X-R7-Launch'] !== '1') throw Error('Wrong launch request');
         launch++;
         return new Response(null, { status: 200 });
       };
@@ -124,10 +125,11 @@ export async function checkEditorPreviews({ call, evaluate, until }) {
           panel.connectAIHost(pair, () => {}),
           panel.connectAIHost(pair, () => {})
         ]);
-        return { connections, pairing, launch };
+        return { connections, pairing, launch, hostUrl: panel.AILocalConnection.hostUrl, policy: panel.document.querySelector('meta[http-equiv]').content };
       } finally { panel.fetch = request; }
     });
-    assert.deepEqual(coldStart, { connections: ['connected', 'connected'], pairing: 2, launch: 1 });
+    assert.deepEqual(coldStart, { connections: ['connected', 'connected'], pairing: 2, launch: 1,
+      hostUrl: 'http://127.0.0.1:47917', policy: 'connect-src http://127.0.0.1:47917 http://127.0.0.1:47918' });
     console.log('CDP: DOCX переключает слайды с клавиатуры, PPTX применяет оформление к одному или ко всем слайдам.');
   } finally {
     server.closeAllConnections();

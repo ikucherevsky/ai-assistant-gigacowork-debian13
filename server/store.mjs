@@ -3,6 +3,7 @@ import '../plugin/format-model.js';
 import {validateSemanticResult} from './semantic-format.mjs';
 import {fingerprint} from './result-receipt.mjs';
 import {prepareExportObjects} from './rich-result.mjs';
+import {recordTaskStage} from './task-diagnostics.mjs';
 import {writingStyles} from './result-schema.mjs';
 const Format=globalThis.AIFormat;
 export const SCENARIOS = ['style','summary','questions','presentation','image','format'];
@@ -53,7 +54,7 @@ export class Store {
   }
   find(s,id){const t=s.tasks.find(t=>t.id===id);if(!t)throw Error('Задача отсутствует в этой вкладке');return t;}
   pending(s){return s.tasks.filter(t=>['queued','working'].includes(t.state));}
-  claim(s,id){const t=this.find(s,id);if(t.state!=='queued')throw Error('Задача уже получена или завершена');t.state='working';t.claim=secret();return t;}
+  claim(s,id){const t=this.find(s,id);if(t.state!=='queued')throw Error('Задача уже получена или завершена');t.state='working';t.claim=secret();recordTaskStage(t,'claimed');return t;}
   active(s,id,claim){const t=this.find(s,id);if(t.state!=='working'||!equal(t.claim,claim))throw Error('Задача отменена, завершена или принадлежит другому исполнителю');return t;}
   progress(s,id,claim,message){const t=this.active(s,id,claim);if(typeof message!=='string'||message.length>2000)throw Error('Некорректный комментарий');t.progress.push({at:this.now(),message});t.progress=t.progress.slice(-30);return t;}
   submit(s,id,claim,result){const t=this.find(s,id),hash=fingerprint(result);if(['ready','applied'].includes(t.state)&&equal(t.claim,claim)){if(t.submissionHash===hash)return t;throw Error('Задача уже доставлена. Изменённый ответ не заменяет принятый результат; отправьте новую задачу из Р7.');}this.active(s,id,claim);
@@ -64,7 +65,7 @@ export class Store {
     if(t.scenario==='format'){const same=JSON.stringify(result.blocks)===JSON.stringify(t.formatting.sourceBlocks);if(!same&&!t.formatting.allowStructure)throw Error('В этом режиме разрешено только оформление без перестройки текста');t.formatting.purpose=same?'style':'structure';}
     if(bodyFields)t.bodyFields=bodyFields;
     if(profilePatch)t.formatting.profilePatch=structuredClone(profilePatch);
-    t.result=result;t.submissionHash=hash;t.state='ready';return t;
+    t.result=result;t.submissionHash=hash;t.state='ready';recordTaskStage(t,'result_saved');return t;
   }
   cancel(s,id){const t=this.find(s,id);if(['queued','working','ready'].includes(t.state)){t.state='cancelled';t.result=null;}return t;}
   close(s){s.closed=true;s.tasks.forEach(t=>{t.state='cancelled';t.result=null;});s.tasks.length=0;this.sessions.delete(s.id);}

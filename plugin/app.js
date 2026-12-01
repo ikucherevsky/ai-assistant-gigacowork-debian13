@@ -1,5 +1,5 @@
 (function(){'use strict';
-  const $=id=>document.getElementById(id),base='http://127.0.0.1:47847';
+  const $=id=>document.getElementById(id),base=window.AILocalConnection.hostUrl;
   const definitions={format:['Форматирование','Сервис приведёт шрифты, заголовки, абзацы и таблицы к единому стилю.'],style:['Улучшить текст','Сервис перепишет текст в выбранном стиле.'],summary:['Суммаризация','Краткое содержание выделения или всего документа.'],questions:['Вопросы по тексту','Ответ с опорой на выбранный источник.'],presentation:['Тезисы и презентация','Получите тезисы и редактируемый файл PPTX с заполненными слайдами.'],image:['Генерация изображения','Сервис создаст изображение для документа по вашему описанию.']};
   const state={tab:'style',hasSelection:false,session:null,task:null,snapshot:null,timer:null,heartbeat:null,busy:false,panelId:crypto.randomUUID()};
   function isSlides(){return state.tab==='summary'&&$('summaryFormat').value==='slides';}
@@ -69,7 +69,7 @@
     status(text,error);
     window.AIAssistantPanelLifetime?.notifyCollapsed?.(text);
   }
-  async function api(path,options={}){const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(state.session?{Authorization:'Bearer '+state.session.pluginToken}:{}),...options.headers};const r=await fetch(base+path,{...options,headers,signal:options.signal??AbortSignal.timeout(20000)}).catch(()=>{throw Object.assign(Error('Связь с AI Assistant недоступна.'),{hostUnavailable:true});});if(!r.ok){let e;try{e=(await r.json()).error;}catch(_){}throw Object.assign(Error(e||'Сервер недоступен: '+r.status),{status:r.status});}return r;}
+  async function api(path,options={}){if(window.AILocalConnection.error)throw Error(window.AILocalConnection.error);const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(state.session?{Authorization:'Bearer '+state.session.pluginToken}:{}),...options.headers};const r=await fetch(base+path,{...options,headers,signal:options.signal??AbortSignal.timeout(20000)}).catch(()=>{throw Object.assign(Error('Связь с AI Assistant недоступна.'),{hostUnavailable:true});});if(!r.ok){let e;try{e=(await r.json()).error;}catch(_){}throw Object.assign(Error(e||'Сервер недоступен: '+r.status),{status:r.status});}return r;}
   async function json(path,body,method='POST'){return (await api(path,{method,body:JSON.stringify(body)})).json();}
   const prompts=new Map();
   function tab(name){if(name==='presentation'){name='summary';$('summaryFormat').value='slides';$('slidesOutput').value='presentation';}if(name!=='image'&&(window.AIImageUI?.selecting||window.AIImageUI?.engine.preview))AIImageUI.clear();prompts.set(state.tab,$('prompt').value);state.tab=name;document.body.dataset.scenario=name;$('prompt').value=prompts.get(name)||'';$('prompt').dispatchEvent(new Event('input'));document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelector('nav [data-tab].active')?.scrollIntoView({block:'nearest',inline:'nearest'});const d=definitions[name];$('heading').textContent=d[0];$('hint').textContent=d[1];$('styleLabel').hidden=name!=='style';syncCustomStyle();$('formatControls').hidden=name!=='format';$('formatModeControls').hidden=name!=='format';if(name==='format'&&window.AIFormatUI)AIFormatUI.syncScope();$('promptLabel').hidden=!['questions','image','format'].includes(name);$('scopeLabel').hidden=name==='image';$('prompt').placeholder=name==='format'?'Например, выдели заголовки полужирным и выровняй основной текст по ширине.':name==='image'?'Например, иллюстрация для отчёта: книга на столе у окна.':name==='questions'?'Например, какие выводы сделаны в документе?':'';$('promptCaption').textContent=name==='format'?'Напишите, как оформить текст':name==='questions'?'Ваш вопрос':name==='image'?'Опишите, что нужно сгенерировать':'Пожелания к результату (необязательно)';if(name==='format'&&window.AIFormatUI)AIFormatUI.syncMode();else window.AIFormatUI?.syncLayout();summarySettings();render();if(!state.historyNavigation)restoreLatest();refreshSelection();}
@@ -115,7 +115,7 @@
         task=await json(route,payload);
       }catch(error){R7Native.releaseImageCursor(placement?.cursor);throw error;}
     }
-    if(route==='/tasks')AITraffic.sent(task);state.snapshot=snap;state.task=task;AIRequestHistory.track(task);remember(task,request);if(['queued','working'].includes(task.state))state.pendingTask=task;window.AIImageUI?.queued(task,placement);status(task.state==='ready'?'Результат готов.':'Задача в очереди GigaCowork.');render();
+    if(route==='/tasks')AITraffic.sent(task);state.snapshot=snap;state.task=task;AIRequestHistory.track(task);remember(task,request);if(['queued','working'].includes(task.state))state.pendingTask=task;window.AIImageUI?.queued(task,placement);status(task.state==='ready'?'Результат готов.':pendingLabel(task));render();
     revealFormatResult(task);
     if(state.pendingTask===task)poll();
     else if(placement)await AIImageUI.receive(task);
@@ -129,6 +129,11 @@
       const panel=document.querySelector('main');
       panel.scrollTop=panel.scrollHeight;
     });
+  }
+
+  function pendingLabel(task){
+    return task.state==='queued'?'Задача в очереди для '+(state.session?.backend==='multitool'?'MultiTool':'GigaCowork')+'.':
+      task.progress?.at(-1)?.message||'Задача в работе.';
   }
 
   async function poll(){
@@ -145,7 +150,10 @@
       state.pendingTask=['queued','working'].includes(received.state)?received:null;render();let imageHandled=false;if(received.scenario==='image')imageHandled=await window.AIImageUI?.receive(received);
       if(selected&&['queued','working'].includes(current.state))revealFormatResult(received);
       if(state.session!==session)return;
-      if(state.pendingTask)state.timer=setTimeout(poll,1500);
+      if(state.pendingTask){
+        status(pendingLabel(received));
+        state.timer=setTimeout(poll,1500);
+      }
       else if(received.state==='ready'&&!imageHandled)taskStatus(received.scenario==='style'?'Стиль подготовлен.':received.scenario==='format'?'Оформление готово.':'Результат готов.');
       else if(received.state==='failed'){
         const image=received.scenario==='image';
@@ -153,7 +161,26 @@
         taskStatus(message,true);
       }
       else if(received.state==='cancelled')taskStatus('Задача отменена.');
-    }catch(e){if(state.session===session){AIRequestHistory.stop(taskId);taskStatus(e.message,true);}}finally{if(state.polling===operation)state.polling=null;}})();
+    }catch(e){
+      if(state.session!==session||state.pendingTask?.id!==taskId)return;
+      if(e.hostUnavailable||e.status===408||e.status===429||e.status>=500){
+        status('Не удалось обновить состояние задачи. Проверяем ещё раз…');
+        state.timer=setTimeout(poll,1500);
+        return;
+      }
+      if(e.status===401){
+        state.session=null;
+        clearInterval(state.heartbeat);
+        connection('Связь потеряна','error');
+      }
+      const failed={...current,state:'failed',error:e.message};
+      state.pendingTask=null;
+      if(state.task?.id===taskId)state.task=failed;
+      remember(failed);
+      await window.AIImageUI?.receive(failed);
+      taskStatus(e.message,true);
+      render();
+    }finally{if(state.polling===operation)state.polling=null;}})();
     return operation.promise;
   }
   function textResult(){const r=state.task?.result;if(!r)return '';return r.kind==='formatted'?AIFormat.text(r.blocks):r.kind==='text'?r.text:r.kind==='slides'?r.slides.map((s,i)=>(i+1)+'. '+s.title+'\n'+s.bullets.map(b=>'• '+b).join('\n')).join('\n\n'):'';}

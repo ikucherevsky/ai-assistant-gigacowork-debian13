@@ -70,7 +70,8 @@ def collect(backend, doc):
     for name in ["format-model.js", "result-html.js"]:
         files[str(host / "plugin" / name)] = (ROOT / "plugin" / name).read_bytes()
     tree(ROOT / "server", host / "server",
-         lambda path: path.name in {"debian-qa-plugin.mjs", "gigacowork-plugin.mjs"})
+         lambda path: path.name in {"debian-qa-plugin.mjs", "gigacowork-plugin.mjs",
+                                    "WindowsUI.cs", "R7Installation.cs", "WindowsUI.manifest"})
     deps = ROOT / "node_modules"
     if not (deps / "@modelcontextprotocol" / "sdk" / "package.json").is_file():
         raise RuntimeError("Run npm ci --omit=dev --ignore-scripts before packaging.")
@@ -78,6 +79,9 @@ def collect(backend, doc):
     for name in ["package.json", "package-lock.json"]:
         files[str(host / name)] = (ROOT / name).read_bytes()
     files[str(host / "debian-variant.json")] = json.dumps({"backend": backend, "appName": app_name}).encode()
+    files[f"etc/r7-ai-assistant-{backend}/endpoints.json"] = (
+        json.dumps({"hostPort": 47847, "launcherPort": 47848}, indent=2) + "\n"
+    ).encode()
     service = (PACKAGING / "r7-ai-assistant-launcher.service").read_text(encoding="utf-8")
     files[f"usr/lib/systemd/user/r7-ai-assistant-{backend}-launcher.service"] = (
         service.replace("@APP@", app_name).replace("@LAUNCHER@", launcher).encode())
@@ -118,6 +122,10 @@ def build_deb(package, version, files, backend=None):
     metadata = {"control": control.encode(), "md5sums": md5sums.encode()}
     if backend is None:
         metadata["preinst"] = (PACKAGING / "preinst").read_text(encoding="utf-8").encode()
+        config, = (name for name in files if name.endswith("/connection-config.js"))
+    else:
+        config = f"etc/r7-ai-assistant-{backend}/endpoints.json"
+    metadata["conffiles"] = f"/{config}\n".encode()
     control_tar = tar_bytes(metadata, {"preinst": 0o755})
     deb = b"!<arch>\n" + ar_member("debian-binary", b"2.0\n") + ar_member("control.tar.gz", control_tar) + ar_member("data.tar.gz", tar_bytes(files))
     return f"{package}_{version}_all.deb", deb
@@ -137,7 +145,15 @@ def main():
         "gigacowork": "Используется файл WSC `~/.wsc/config/wsc.json`. [Настройки загрузчика в исходном репозитории](https://github.com/ikucherevsky/ai-assistant-host-debian13#3-запуск-host-внутри-gigacowork)",
         "multitool": "Используется `${XDG_CONFIG_HOME:-$HOME/.config}/gigatool/opencode.json`. Помощник передаёт этот путь в `OPENCODE_CONFIG`. Если модель и плагины в вашей сборке уже настроены в другом файле, укажите его в `loaderConfig` ниже.",
     }[backend]
-    doc = doc.replace("@APP@", BACKENDS[backend]).replace("@VERSION@", version).replace("@LOADER@", loader).encode()
+    diagnostics = (
+        "Если запрос долго остаётся в работе, запишите один прогон на стандартных портах через "
+        "диагностическую утилиту версии 1.2.0. Отчёт покажет приём запроса служебной сессией, "
+        "чтение задачи и возврат результата. "
+        "[Диагностическая утилита для MultiTool](https://github.com/ikucherevsky/r7-multitool-doctor-debian13)\n"
+        if backend == "multitool" else ""
+    )
+    doc = (doc.replace("@APP@", BACKENDS[backend]).replace("@VERSION@", version)
+           .replace("@LOADER@", loader).replace("@DIAGNOSTICS@\n", diagnostics).encode())
     files = dict([
         build_deb(EDITOR_PACKAGE, version, collect(None, doc)),
         build_deb("r7-ai-assistant-host-" + backend, version, collect(backend, doc), backend)
