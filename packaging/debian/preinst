@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+check_dir() {
+    if [ -L "$1" ] || [ ! -d "$1" ]; then
+        printf 'Expected a real system directory: %s\n' "$1" >&2
+        exit 1
+    fi
+    owner=$(stat -c '%u' -- "$1")
+    mode=$(stat -c '%a' -- "$1")
+    if [ "$owner" != 0 ] || [ "$((0$mode & 022))" -ne 0 ]; then
+        printf 'Directory must be owned by root and deny group/other writes: %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+case "${1:-}" in
+    install|upgrade)
+        r7=/opt/r7-office/desktopeditors
+        for dir in /opt /opt/r7-office "$r7" "$r7/editors" "$r7/editors/sdkjs-plugins"; do
+            check_dir "$dir"
+        done
+        if [ ! -x "$r7/DesktopEditors" ]; then
+            printf 'Install the system R7 desktop editor first: %s/DesktopEditors\n' "$r7" >&2
+            exit 1
+        fi
+        for dir in "$r7/editors/sdkjs-plugins/{B23577B0-9BD5-45E7-A218-1D2F22057BF4}" \
+                   "$r7/editors/sdkjs-plugins/{26AD9633-DE82-4527-9B0B-7D5BE6419CA7}"; do
+            if [ -e "$dir" ] || [ -L "$dir" ]; then check_dir "$dir"; fi
+        done
+        ;;
+esac
+exit 0

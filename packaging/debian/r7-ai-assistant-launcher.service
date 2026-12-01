@@ -1,0 +1,12 @@
+[Unit]
+Description=AI Assistant @APP@ on-demand launcher
+
+[Service]
+ExecStart=@LAUNCHER@ serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target
