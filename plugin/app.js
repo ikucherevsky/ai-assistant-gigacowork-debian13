@@ -111,11 +111,7 @@
     }else{
       if(payload.scenario==='image')placement=AIImageUI.capturePlacement();
       try{
-        if(state.session)await json('/heartbeat',{}).catch(error=>{
-          if(!error.hostUnavailable&&error.status!==401)throw error;
-          clearInterval(state.heartbeat);state.session=null;
-        });
-        if(!state.session)await connectAIHost(()=>pair({preserveResult:true}),status);
+        await ensureHostConnection();
         task=await json(route,payload);
       }catch(error){R7Native.releaseImageCursor(placement?.cursor);throw error;}
     }
@@ -219,7 +215,15 @@
   $('style').addEventListener('change',()=>{syncCustomStyle();render();});
   $('customStyle').addEventListener('input',render);
   $('scope').addEventListener('change',()=>{render();refreshSelection();});
-  function connectOnOpen(){if(!state.session)void connectAIHost(()=>pair({preserveResult:true}),status).catch(error=>{connection('Не подключено','error');status(error.message,true);});}
+  async function ensureHostConnection(){
+    const current=state.session;
+    if(current)await json('/heartbeat',{}).catch(error=>{
+      if(!error.hostUnavailable&&error.status!==401)throw error;
+      if(state.session===current){clearInterval(state.heartbeat);state.session=null;}
+    });
+    if(!state.session)await connectAIHost(()=>pair({preserveResult:true}),status);
+  }
+  function connectOnOpen(){if(!state.pendingTask)void ensureHostConnection().catch(error=>{connection('Не подключено','error');status(error.message,true);});}
   window.addEventListener('ai-assistant-panel-open',connectOnOpen);
   Asc.plugin.init=function(){window.__AI_READY__=true;refreshSelection();state.selectionTimer=setInterval(refreshSelection,1000);connectOnOpen();};Asc.plugin.button=function(){if(window.AIAssistantPanelLifetime?.hide())return;disconnect();Asc.plugin.executeCommand('close','');};window.addEventListener('pagehide',()=>{clearInterval(state.selectionTimer);clearInterval(state.heartbeat);clearTimeout(state.timer);if(state.session)fetch(base+'/session',{method:'DELETE',headers:{Authorization:'Bearer '+state.session.pluginToken},keepalive:true}).catch(()=>{});});
   async function markImageApplied(task,placement){task.state='applied';task.imagePlacement=placement;remember(task);try{await json('/tasks/'+task.id+'/applied',{});}catch(_){status('Изображение вставлено. Подтверждение GigaCowork не доставлено; не повторяйте вставку.');}}

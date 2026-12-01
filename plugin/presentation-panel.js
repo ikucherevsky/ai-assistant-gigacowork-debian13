@@ -251,7 +251,7 @@
         status(error.message, true);
         render();
       }
-      $('connection').textContent = 'Связь с GigaCowork прервана';
+      $('connection').textContent = 'Связь с Host прервана';
     }), 5000);
     status('Презентация подключена.');
   }
@@ -305,12 +305,7 @@
       payload.formatting = { profile: AIFormat.profile(), sourceBlocks: [{ type: 'paragraph', text }],
         protectedIds: [], allowStructure: false, purpose: 'style', applyMargins: false, presentation: true };
     }
-    if (session) await api('/heartbeat', 'POST', {}).catch(error => {
-      if (!error.hostUnavailable && error.status !== 401) throw error;
-      clearInterval(heartbeat);
-      session = undefined;
-    });
-    if (!session) await connectAIHost(pair, status);
+    await ensureHostConnection();
     const queued = await api('/tasks', 'POST', payload);
     previousImage = scenario === 'image' && ['ready', 'applied'].includes(task?.state)
       ? { task, target, lockedResult, missingTarget, imageHistory, viewingHistory }
@@ -565,8 +560,19 @@
     selectedArea = undefined;
     render();
   });
+  async function ensureHostConnection() {
+    const current = session;
+    if (current) await api('/heartbeat', 'POST', {}).catch(error => {
+      if (!error.hostUnavailable && error.status !== 401) throw error;
+      if (session === current) {
+        clearInterval(heartbeat);
+        session = undefined;
+      }
+    });
+    if (!session) await connectAIHost(pair, status);
+  }
   function connectOnOpen() {
-    if (!session) void connectAIHost(pair, status).catch(error => {
+    if (!active()) void ensureHostConnection().catch(error => {
       $('connection').textContent = 'Не подключено';
       status(error.message, true);
     });
