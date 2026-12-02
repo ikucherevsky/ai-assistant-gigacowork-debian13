@@ -1,10 +1,10 @@
 # AI Assistant для Р7-Офис и GigaCowork на Debian 13
 
-В репозитории есть исходники AI Assistant для настольного Р7-Офис. Комплект `0.3.2+debian13.7` собирается в GitHub Actions. Комплект содержит Host для GigaCowork и панели для DOCX/PPTX. Настольный Р7-Офис и GigaCowork должны быть установлены на рабочем компьютере. Перед проверкой войдите в GigaCowork и убедитесь, что модель отвечает в рабочей области.
+В репозитории есть исходники AI Assistant для настольного Р7-Офис. Актуальная версия — [`0.3.2+debian13.7`](https://github.com/ikucherevsky/ai-assistant-gigacowork-debian13/releases/tag/v0.3.2%2Bdebian13.7). Комплект содержит Host для GigaCowork и панели для DOCX/PPTX. Настольный Р7-Офис и GigaCowork должны быть установлены на рабочем компьютере. Перед проверкой войдите в GigaCowork и убедитесь, что модель отвечает в рабочей области.
 
 ## Установка
 
-1. Скачайте архив `gigacowork-debian13` из раздела Artifacts успешной сборки в [Actions](../../actions/workflows/debian-gigacowork.yml). Если Actions недоступен, соберите комплект по командам ниже. Папка [releases](releases) содержит предыдущую сборку.
+1. Скачайте готовый ZIP из [актуального релиза](https://github.com/ikucherevsky/ai-assistant-gigacowork-debian13/releases/latest) и распакуйте его. Внутри оба DEB, инструкция и `SHA256SUMS`.
 2. Сохраните документы, полностью закройте Р7 и GigaCowork. При переходе с MultiTool также закройте MultiTool и остановите его пользовательскую службу.
 3. Откройте терминал в каталоге с DEB и выполните:
 
