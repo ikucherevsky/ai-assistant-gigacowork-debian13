@@ -1,9 +1,9 @@
 (() => {
   // R7 serializes this function into the editor's command context.
-  function execute() {
+  function execute(Api, q, host) {
+    const { AscCommon, AscCommonWord, AscDFH, AscFormat } = host;
     let mutated = false;
     try {
-      const q = Asc.scope.presentationRequest;
       const presentation = Api.GetPresentation();
       const slides = Array.from({ length: presentation.GetSlidesCount() }, (_, index) => presentation.GetSlideByIndex(index));
       const slide = presentation.GetCurrentSlide();
@@ -161,7 +161,7 @@
         AscCommon.History.Create_NewPoint(AscDFH.historydescription_Presentation_ParagraphAdd);
         mutated = true;
         logic.AddToParagraph(new AscCommonWord.ParaTextPr(fields), false);
-        (window.Asc?.editor || window.editor)?.checkChangesSize?.();
+        (host.Asc?.editor || host.editor)?.checkChangesSize?.();
         return { ok: true };
       }
       const methods = {};
@@ -209,19 +209,30 @@
 
   let queue = Promise.resolve();
   window.presentationCommand = function (payload, write = false) {
-    const run = () => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('Р7 не подтвердил операцию.')), 15000);
-      Asc.scope.presentationRequest = payload;
-      Asc.plugin.callCommand(new Function('return JSON.stringify((' + execute.toString() + ')());'), false, write, value => {
-        clearTimeout(timer);
-        try {
-          const result = JSON.parse(value);
-          if (!result?.ok) throw Object.assign(Error(result?.error || 'Р7 не вернул результат.'), { noMutation: result?.mutated === false, code: result?.code });
-          if(payload.action==='target'&&!result.textCursor)result.cursor=window.AIPresentationArea?.cursor(result.slideKey)??result.cursor;
-          resolve(result);
-        } catch (error) { reject(error); }
+    function unwrap(result) {
+      if (!result?.ok) throw Object.assign(Error(result?.error || 'Р7 не вернул результат.'),
+        { noMutation: result?.mutated === false, code: result?.code });
+      if(payload.action==='target'&&!result.textCursor)result.cursor=window.AIPresentationArea?.cursor(result.slideKey)??result.cursor;
+      return result;
+    }
+    function run() {
+      if (!write && ['inspect','capture','target'].includes(payload.action)) {
+        let editor;
+        try { editor = parent.Asc?.editor || parent.editor; } catch { /* The editor may use an isolated frame. */ }
+        // The plugin command wrapper creates history points even for read-only commands in R7.
+        if (typeof editor?.GetPresentation === 'function') return unwrap(execute(editor, payload, parent));
+      }
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Р7 не подтвердил операцию.')), 15000);
+        Asc.scope.presentationRequest = payload;
+        Asc.plugin.callCommand(new Function('return JSON.stringify((' + execute.toString() +
+          ')(Api, Asc.scope.presentationRequest, {AscCommon, AscCommonWord, AscDFH, AscFormat, Asc:window.Asc, editor:window.editor}));'), false, write, value => {
+          clearTimeout(timer);
+          try { resolve(unwrap(JSON.parse(value))); }
+          catch (error) { reject(error); }
+        });
       });
-    });
+    }
     const result = queue.then(run);
     queue = result.catch(() => {});
     return result;

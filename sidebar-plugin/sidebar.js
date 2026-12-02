@@ -3,7 +3,8 @@
   const guid = 'asc.{B23577B0-9BD5-45E7-A218-1D2F22057BF4}';
   const id = 'left-btn-ai-assistant-host';
   const owner = 'AI_ASSISTANT_HOST_SIDEBAR';
-  let host, button, timer, animation, working = false;
+  let host, button, timer;
+  const animations = new Map();
 
   function context() {
     const controller = (host.DE || host.PE)?.getController('Common.Controllers.Plugins');
@@ -44,6 +45,7 @@
     const {controller, model, left} = context();
     if (!anchor || !controller?.api || !model || !left?.leftMenu) {
       if (button) button.hidden = true;
+      syncAnimations([]);
       return;
     }
     if (!button?.isConnected) {
@@ -68,26 +70,41 @@
     const active = host.AIAssistantPanelLifetime?.visible() ?? (running() && !!left.leftMenu.btnPlugins.pressed);
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
-    const nextWorking = !!host.AIAssistantPanelLifetime?.working;
-    if (working !== nextWorking || !button.hasAttribute('aria-busy')) {
-      working = nextWorking;
-      animation?.cancel();
-      animation = undefined;
+    const working = !!host.AIAssistantPanelLifetime?.working;
+    if (button.getAttribute('aria-busy') !== String(working)) {
       button.setAttribute('aria-busy', String(working));
       button.title = working ? 'AI Assistant — задача выполняется' : 'AI Assistant';
       button.setAttribute('aria-label', button.title);
-      if (working && !host.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        animation = button.firstElementChild.animate(
-          [{ transform: 'perspective(75px) rotateY(0deg)' }, { transform: 'perspective(75px) rotateY(360deg)' }],
-          { duration: 1500, iterations: Infinity }
-        );
-      }
+    }
+    const icons = [button.firstElementChild, ...doc.querySelectorAll(
+      '.ai-assistant-host-orb, button.btn-toolbar img[src*="B23577B0-9BD5-45E7-A218-1D2F22057BF4" i]'
+    )];
+    syncAnimations(working && !host.matchMedia('(prefers-reduced-motion: reduce)').matches ? icons : []);
+  }
+
+  function syncAnimations(icons) {
+    for (const [icon, animation] of animations) {
+      if (icons.includes(icon)) continue;
+      animation.cancel();
+      animations.delete(icon);
+    }
+    for (const icon of icons) {
+      if (animations.has(icon)) continue;
+      // The ribbon's icon fills its slot at rest. Leave room for perspective during the turn.
+      const scale = icon.closest('button.btn-toolbar') ? 'scale(.8) ' : '';
+      const animation = icon.animate(
+        [0, 360].map(angle => ({ transform: scale + 'perspective(75px) rotateY(' + angle + 'deg)' })),
+        { duration: 1500, iterations: Infinity }
+      );
+      const running = animations.values().next().value;
+      if (running?.startTime != null) animation.startTime = running.startTime;
+      animations.set(icon, animation);
     }
   }
 
   function dispose() {
     clearInterval(timer);
-    animation?.cancel();
+    syncAnimations([]);
     button?.remove();
     if (host?.[owner]?.dispose === dispose) delete host[owner];
   }

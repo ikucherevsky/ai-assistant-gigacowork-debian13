@@ -137,8 +137,8 @@
     const host = window.parent;
     outline = host.document.createElement('div');
     outline.dataset.presentationImageOutline = 'true';
-    Object.assign(outline.style, { position:'fixed', zIndex:'2147482999', pointerEvents:'none',
-      boxSizing:'border-box' });
+    Object.assign(outline.style, { position:'fixed', zIndex:'2147482999',
+      boxSizing:'border-box',pointerEvents:'auto',cursor:'move',touchAction:'none' });
     host.document.body.append(outline);
     activity = AIImageAreaActivity.mount(outline, working);
     AIImageAreaActivity.update(activity, stage);
@@ -149,11 +149,30 @@
         const left = Math.max(m.left+x*m.sx,m.clip.left), top = Math.max(m.top+y*m.sy,m.clip.top);
         const right = Math.min(m.left+(x+w)*m.sx,m.clip.right), bottom = Math.min(m.top+(y+h)*m.sy,m.clip.bottom);
         outline.hidden = right <= left || bottom <= top;
+        AIImageAreaActivity.fit(activity,area.box,right-left,bottom-top);
         Object.assign(outline.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
       } catch {
         outline.hidden = true;
       }
     }
+    let drag;
+    outline.onpointerdown=event=>{
+      if(event.button!==0||drag)return;
+      const m=slideMetrics(host,area.slideKey);
+      drag={id:event.pointerId,x:(event.clientX-m.left)/m.sx-area.box.x,y:(event.clientY-m.top)/m.sy-area.box.y};
+      outline.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    };
+    outline.onpointermove=event=>{
+      if(drag?.id!==event.pointerId)return;
+      try{
+        const m=slideMetrics(host,area.slideKey);
+        area.box.x=Math.max(0,Math.min(m.width-area.box.w,(event.clientX-m.left)/m.sx-drag.x));
+        area.box.y=Math.max(0,Math.min(m.height-area.box.h,(event.clientY-m.top)/m.sy-drag.y));
+        update();
+      }catch{drag=undefined;}
+    };
+    outline.onpointerup=outline.onpointercancel=()=>{drag=undefined;};
     update();
     outlineTimer = setInterval(update, 200);
   }

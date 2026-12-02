@@ -9,13 +9,16 @@ class ImageAreaEngine{
  id(i){return i.Drawing.Get_Id?.()||i.Drawing.Id;}
  captureArea(){
   if(!this.outlineOnly||!this.box)throw Error('Сначала выделите область.');
-  const document=this.api.WordControl.m_oLogicDocument, box={...this.box};
+  const area=this.bindArea(this.box,this.wrap);
+  this.showArea(area);
+  return area;
+ }
+ bindArea(box,wrap){
+  const document=this.api.WordControl.m_oLogicDocument;
   const page=document.Pages?.[box.page], size=this.dd.m_arrPages[box.page], element=document.Content?.[page?.Pos];
   const start=element?.Get_StartPage_Absolute?.();
   if(!size||!Number.isInteger(start)||start>box.page)throw Error('Не удалось закрепить область за страницей.');
-  const area={box,wrap:this.wrap,owner:this.owner,anchor:{document,element,offset:box.page-start,width:size.width_mm,height:size.height_mm}};
-  this.showArea(area);
-  return area;
+  return {box:{...box},wrap,owner:this.owner,anchor:{document,element,offset:box.page-start,width:size.width_mm,height:size.height_mm}};
  }
  resolveArea(area){
   const anchor=area?.anchor, document=this.api.WordControl.m_oLogicDocument;
@@ -45,9 +48,9 @@ class ImageAreaEngine{
  rollback(){if(!this.preview)return;const h=this.history();if(h.Index!==this.preview.index||h.Points[h.Index]!==this.preview.point)throw Error('Документ изменён вне предпросмотра. Проверьте временное изображение вручную.');while(h.Index>this.tx.index){const n=h.Index;this.api.Undo();if(h.Index>=n)throw Error('Р7 заблокировал отмену временного изображения.');}if(this.images().length!==this.tx.ids.size)throw Error('Не подтверждено удаление временного изображения.');h.Points=this.tx.points.slice();h.SavedIndex=this.tx.saved;h.UserSavedIndex=this.tx.userSaved;h.ForceSave=this.tx.force;this.preview=null;}
  finishTransaction(commit=false){try{if(!commit)this.rollback();}finally{if(this.tx){this.api.autoSaveGap=this.tx.auto;this.api.asc_Save=this.tx.save;}this.tx=null;this.preview=null;}}
  overlay(interactive=false){this.removeOverlay();const doc=this.host.document,other=doc.querySelector('[data-image-area-owner]');if(other)throw Error('Закройте другой режим выделения изображения.');this.layer=doc.createElement('div');this.layer.tabIndex=-1;this.layer.dataset.imageAreaOwner=this.owner;this.layer.dataset.imageAreaOverlay='true';Object.assign(this.layer.style,{position:'fixed',overflow:'hidden',zIndex:'2147483000',pointerEvents:interactive?'auto':'none',cursor:interactive?'crosshair':'default',touchAction:'none'});this.frame=doc.createElement('div');this.frame.dataset.imageAreaFrame='true';Object.assign(this.frame.style,{position:'absolute',pointerEvents:'none',boxSizing:'border-box',visibility:'hidden',width:'0px',height:'0px'});this.layer.append(this.frame);doc.body.append(this.layer);this.layer.onpointerdown=e=>this.pointerDown(e);this.layer.onpointercancel=()=>{if(this.dragging)this.pointerUp();};this.host.addEventListener('pointermove',this.move,true);this.host.addEventListener('pointerup',this.up,true);if(interactive)this.host.addEventListener('keydown',this.onKey,true);this.host.addEventListener('resize',this.resync);this.timer=setInterval(()=>this.refresh(),120);this.refresh();}
- removeOverlay(){clearTimeout(this.pending);this.pending=null;clearInterval(this.timer);this.timer=null;if(this.raf)this.host.cancelAnimationFrame(this.raf);this.raf=null;this.layer?.getAnimations?.({subtree:true}).forEach(a=>a.cancel());this.layer?.remove();this.layer=this.frame=null;this.generationActivity=null;this.host.removeEventListener('pointermove',this.move,true);this.host.removeEventListener('pointerup',this.up,true);this.host.removeEventListener('keydown',this.onKey,true);this.host.removeEventListener('resize',this.resync);this.anchor=null;this.dragging=false;}
+ removeOverlay(){clearTimeout(this.pending);this.pending=null;clearInterval(this.timer);this.timer=null;if(this.raf)this.host.cancelAnimationFrame(this.raf);this.raf=null;this.layer?.getAnimations?.({subtree:true}).forEach(a=>a.cancel());this.layer?.remove();this.layer=this.frame=null;this.generationActivity=null;this.host.removeEventListener('pointermove',this.move,true);this.host.removeEventListener('pointerup',this.up,true);this.host.removeEventListener('keydown',this.onKey,true);this.host.removeEventListener('resize',this.resync);this.anchor=null;this.dragging=false;this.areaMove=null;}
  border(){this.frame.style.background='rgba(45,119,218,0.10)';const doc=this.host.document,ns='http://www.w3.org/2000/svg',svg=doc.createElementNS(ns,'svg');Object.assign(svg.style,{width:'100%',height:'100%',overflow:'visible'});for(const dashed of [false,true]){const edge=doc.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x:1,y:1,fill:'none',stroke:dashed?'#1673de':'white','stroke-width':this.options.solidBorder?(dashed?1.25:2.5):2}))edge.setAttribute(k,v);if(dashed&&!this.options.solidBorder){edge.setAttribute('stroke-dasharray','8 8');if(this.options.animatedBorder&&!this.host.matchMedia('(prefers-reduced-motion: reduce)').matches){const a=doc.createElementNS(ns,'animate');for(const [k,v] of Object.entries({attributeName:'stroke-dashoffset',from:0,to:-16,dur:'0.8s',repeatCount:'indefinite'}))a.setAttribute(k,v);edge.append(a);}}svg.append(edge);}this.frame.replaceChildren(svg);}
- refresh(){if(!this.layer)return;if(this.dragging&&this.anchor)this.dragMetrics=this.metrics(this.anchor.page)||this.dragMetrics;const r=this.viewer.getBoundingClientRect();Object.assign(this.layer.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});const box=this.boundArea?this.resolveArea(this.boundArea):this.displayBox||this.box;if(!box){this.frame.style.visibility='hidden';return;}const m=this.metrics(box.page);if(!m){this.frame.style.visibility='hidden';return;}Object.assign(this.frame.style,{visibility:'visible',left:(m.left-r.left+box.x*m.sx)+'px',top:(m.top-r.top+box.y*m.sy)+'px',width:box.w*m.sx+'px',height:box.h*m.sy+'px'});if(this.progressLabel)this.progressLabel.style.display=box.w*m.sx>125&&box.h*m.sy>45?'block':'none';this.frame.querySelectorAll('svg>rect').forEach(e=>{e.setAttribute('width',Math.max(0,box.w*m.sx-2));e.setAttribute('height',Math.max(0,box.h*m.sy-2));});}
+ refresh(){if(!this.layer)return;if(this.dragging&&this.anchor)this.dragMetrics=this.metrics(this.anchor.page)||this.dragMetrics;const r=this.viewer.getBoundingClientRect();Object.assign(this.layer.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});const box=this.boundArea?this.resolveArea(this.boundArea):this.displayBox||this.box;if(!box){this.frame.style.visibility='hidden';return;}const m=this.metrics(box.page);if(!m){this.frame.style.visibility='hidden';return;}Object.assign(this.frame.style,{visibility:'visible',left:(m.left-r.left+box.x*m.sx)+'px',top:(m.top-r.top+box.y*m.sy)+'px',width:box.w*m.sx+'px',height:box.h*m.sy+'px'});if(this.generationActivity)AIImageAreaActivity.fit(this.generationActivity,box,box.w*m.sx,box.h*m.sy);this.frame.querySelectorAll('svg>rect').forEach(e=>{e.setAttribute('width',Math.max(0,box.w*m.sx-2));e.setAttribute('height',Math.max(0,box.h*m.sy-2));});}
  async arm({data,width,height,ratio,wrap='inFront'}={}){
   this.cancel(false);this.check();
   this.outlineOnly=!data;
@@ -66,8 +69,14 @@ class ImageAreaEngine{
   catch(error){this.finishTransaction();throw error;}
  }
  pointerDown(e){if(e.button!==0||!this.tx&&!this.outlineOnly)return;try{const anchor=this.point(e);if(!anchor)return;clearTimeout(this.pending);this.pending=null;this.rollback();this.anchor=anchor;this.dragMetrics=this.metrics(anchor.page);this.box=this.displayBox=null;this.dragging=true;this.frame.style.width=this.frame.style.height='0px';this.frame.style.visibility='hidden';this.options.onChange?.(null);this.layer.setPointerCapture?.(e.pointerId);e.preventDefault();}catch(error){this.error(error);}}
- pointerMove(e){if(!this.dragging)return;this.box=this.extent(e);this.displayBox=this.wrap==='inline'&&this.preview?this.actual:null;if(!this.raf)this.raf=this.host.requestAnimationFrame(()=>{this.raf=null;this.refresh();});if(!this.outlineOnly){clearTimeout(this.pending);if(this.box?.w>=3&&this.box?.h>=3)this.pending=setTimeout(()=>this.updatePreview(),160);}}
+ pointerMove(e){if(this.areaMove){this.moveBoundArea(e);return;}if(!this.dragging)return;this.box=this.extent(e);this.displayBox=this.wrap==='inline'&&this.preview?this.actual:null;if(!this.raf)this.raf=this.host.requestAnimationFrame(()=>{this.raf=null;this.refresh();});if(!this.outlineOnly){clearTimeout(this.pending);if(this.box?.w>=3&&this.box?.h>=3)this.pending=setTimeout(()=>this.updatePreview(),160);}}
  pointerUp(e){
+  if(this.areaMove){
+   if(e&&e.pointerId!==this.areaMove.pointerId)return;
+   if(e)this.moveBoundArea(e);
+   this.areaMove=null;
+   return;
+  }
   if(!this.dragging)return;
   try{
    if(e)this.box=this.extent(e);
@@ -96,11 +105,33 @@ class ImageAreaEngine{
   this.box=this.displayBox=null;
   this.boundArea=area;
   this.overlay(false);
-  if(pending){
-   this.generationActivity=AIImageAreaActivity.mount(this.frame,true);
-   this.updateGeneration('Ожидание GigaCowork');
-  }else this.border();
+  Object.assign(this.frame.style,{pointerEvents:'auto',cursor:'move',touchAction:'none'});
+  this.frame.onpointerdown=event=>{
+   if(event.button!==0||this.areaMove)return;
+   const box=this.resolveArea(area),point=this.point(event);
+   if(!box||!point||point.page!==box.page)return;
+   this.areaMove={pointerId:event.pointerId,x:point.x-box.x,y:point.y-box.y};
+   this.frame.setPointerCapture(event.pointerId);
+   event.preventDefault();
+  };
+  this.frame.onpointercancel=()=>{this.areaMove=null;};
+  this.generationActivity=AIImageAreaActivity.mount(this.frame,pending);
+  if(pending)this.updateGeneration('Ожидание генерации');
   this.refresh();
+ }
+ moveBoundArea(event){
+  const drag=this.areaMove,area=this.boundArea;
+  if(!drag||event.pointerId!==drag.pointerId||!this.canPlaceArea(area))return;
+  const point=this.point(event);
+  if(!point)return;
+  const {w,h}=area.box,metrics=this.metrics(point.page);
+  if(w>metrics.width||h>metrics.height)return;
+  const x=Math.max(0,Math.min(metrics.width-w,point.x-drag.x));
+  const y=Math.max(0,Math.min(metrics.height-h,point.y-drag.y));
+  try{
+   Object.assign(area,this.bindArea({page:point.page,x,y,w,h},area.wrap));
+   this.refresh();
+  }catch{ /* Keep the last confirmed position if the destination page has changed. */ }
  }
  updateGeneration(stage){if(this.generationActivity)AIImageAreaActivity.update(this.generationActivity,stage);}
  async place(area,{data,width,height,guard}={}){

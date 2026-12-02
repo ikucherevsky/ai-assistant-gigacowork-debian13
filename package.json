@@ -1,6 +1,6 @@
 {
   "name": "r7-ai-assistant-host",
-  "version": "0.3.2+debian13.1",
+  "version": "0.3.2+debian13.7",
   "private": true,
   "type": "module",
   "scripts": {

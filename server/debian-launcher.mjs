@@ -1,12 +1,14 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, readFile, readdir } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { loaderFile, registerHost } from './debian-register.mjs';
 import { startLauncher } from './on-demand-launcher.mjs';
 import { loadDebianEndpoints } from './debian-endpoints.mjs';
+import { detectDesktopFile } from './debian-desktop-file.mjs';
+import { loadLauncherConfig, userLauncherConfig } from './debian-launcher-config.mjs';
 
 if (process.platform !== 'linux' || process.getuid() === 0) throw Error('Запустите помощник под пользователем рабочего стола Debian.');
 const { backend, appName } = JSON.parse(await readFile(new URL('../debian-variant.json', import.meta.url), 'utf8'));
@@ -15,42 +17,13 @@ const systemConfig = '/etc/r7-ai-assistant-' + backend + '/launcher.json';
 const execute = promisify(execFile);
 const entry = fileURLToPath(new URL('./debian-r7-plugin.mjs', import.meta.url));
 
-async function settings() {
-  const contents = await readFile(systemConfig, 'utf8').catch(error => {
-    if (error.code === 'ENOENT') return '{}';
-    throw error;
-  });
-  const config = JSON.parse(contents);
-  if (!config || typeof config !== 'object' || Array.isArray(config) ||
-      ['executable', 'loaderConfig'].some(key => config[key] !== undefined && typeof config[key] !== 'string')) {
-    throw Error('Некорректный файл ' + systemConfig);
-  }
-  return config;
-}
+const userConfig = userLauncherConfig(backend);
 
 async function registration(remove = false) {
-  const config = await settings();
+  const config = await loadLauncherConfig(systemConfig, userConfig);
   const file = loaderFile(backend, config.loaderConfig);
   await registerHost(file, entry, remove);
   return { file, executable: config.executable };
-}
-
-async function detectDesktopFile() {
-  const names = backend === 'gigacowork' ? /^(?:giga[- ]?cowork|гига[- ]?коворк)$/i : /^(?:multi[- ]?tool|мультитул)$/i;
-  for (const dir of ['/usr/local/share/applications', '/usr/share/applications']) {
-    const files = await readdir(dir).catch(error => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    });
-    for (const file of files.filter(name => name.endsWith('.desktop')).sort()) {
-      const path = join(dir, file);
-      const contents = await readFile(path, 'utf8').catch(() => '');
-      const header = contents.split(/(?=^\[)/m).find(section => /^\[Desktop Entry\]\s*$/m.test(section));
-      if (!header || /^Hidden=true\s*$/im.test(header) || !/^Type=Application\s*$/im.test(header)) continue;
-      const labels = [...header.matchAll(/^Name(?:\[ru(?:_RU)?\])?=(.+)$/gim)].map(match => match[1].trim());
-      if (labels.some(label => names.test(label))) return path;
-    }
-  }
 }
 
 function launchProcess(command, args, cwd, configFile) {
@@ -64,7 +37,7 @@ function launchProcess(command, args, cwd, configFile) {
 
 const action = process.argv[2] ?? 'serve';
 if (action === 'desktop-login') {
-  const env = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP']
+  const env = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP', 'XDG_DATA_HOME', 'XDG_DATA_DIRS', 'XDG_CONFIG_HOME']
     .filter(name => process.env[name]);
   if (env.length) await execute('/usr/bin/systemctl', ['--user', 'import-environment', ...env]);
   await execute('/usr/bin/systemctl', ['--user', 'start', '--no-block', service]);
@@ -86,15 +59,14 @@ if (action === 'desktop-login') {
     async launch() {
       const { file, executable } = await registration();
       if (executable) {
-        if (!isAbsolute(executable) || /[\r\n\0]/.test(executable)) throw Error('Укажите абсолютный путь к ' + appName + ' в ' + systemConfig + '.');
         await access(executable, constants.X_OK).catch(() => {
           throw Error('Исполняемый файл недоступен: ' + executable);
         });
         await launchProcess(executable, [], dirname(executable), file);
         return;
       }
-      const desktop = await detectDesktopFile();
-      if (!desktop) throw Error('Системный ярлык ' + appName + ' не найден. Укажите executable в ' + systemConfig + '.');
+      const desktop = await detectDesktopFile(backend);
+      if (!desktop) throw Error('Ярлык ' + appName + ' не найден. Укажите executable в ' + userConfig + '.');
       await launchProcess('/usr/bin/gio', ['launch', desktop], '/', file);
     }
   });
