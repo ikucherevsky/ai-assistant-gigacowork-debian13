@@ -66,16 +66,53 @@
     page=(page+direction+layout.length)%layout.length;zoom=null;render();
     crumbs.querySelector('[data-slide-step="'+direction+'"]')?.focus({preventScroll:true});
   }
+  function showFormattingComparison() {
+    const grid=node('div',undefined,'ai-compare-grid ai-format-compare');
+    grid.append(node('strong','До'),node('strong','После'));
+    const source=task.formatting?.sourceBlocks||[];
+    const originals=AIAssistant.state.formatCapture?.previewStyles||[];
+    const result=task.result.blocks;
+    const profile=task.result.profile;
+    const exports=AIAssistant.state.formatCapture?.exportObjects;
+    for(let i=0;i<Math.max(source.length,result.length);i++){
+      const before=source[i],after=result[i];
+      const style=originals[i];
+      const fields=after?.type==='heading'?profile.headings[after.level-1]:profile.body;
+      const changed=before?.type!==after?.type||before?.text!==after?.text||
+        !!style&&['font','size','color','bold'].some(key=>style[key]!=null&&fields?.[key]!=null&&style[key]!==fields[key]);
+      if(onlyChanges.checked&&!changed)continue;
+      const left=node('div',undefined,'ai-compare-cell');
+      const right=node('div',undefined,'ai-compare-cell');
+      if(before?.type==='table'||before?.type==='preserve'){
+        left.textContent=before.type==='table'?before.rows.map(row=>row.join(' | ')).join('\n'):'Объект документа';
+      }else if(before){
+        left.textContent=before.text;
+        if(style){
+          left.style.fontFamily=style.font||'';
+          if(style.size)left.style.fontSize=style.size+'pt';
+          left.style.color=style.color||'';
+          if(style.bold)left.style.fontWeight='bold';
+          if(style.italic)left.style.fontStyle='italic';
+        }
+      }
+      if(after)right.innerHTML=AIResultHTML.block(after,profile,exports,doc,Array(9).fill(0));
+      grid.append(left,right);
+    }
+    body.replaceChildren(grid);
+    note.textContent='Слева текущее оформление, справа — предложенное.';
+  }
   function showComparison() {
+    if(task.result.kind==='formatted'){showFormattingComparison();return;}
     comparison??=createPreviewComparison(task.text,task.result.text);
     body.replaceChildren(renderPreviewComparison(doc,comparison,onlyChanges.checked));
     note.textContent='Слева выделены заменённые или удалённые фразы, справа — новые формулировки.';
   }
-  const canCompare=()=>task?.scenario==='style'&&task.result.kind==='text'&&typeof task.text==='string'&&!!task.text.trim();
+  const canCompare=()=>task?.result.kind==='formatted'&&!!task.formatting?.sourceBlocks?.length||
+    task?.scenario==='style'&&task.result.kind==='text'&&typeof task.text==='string'&&!!task.text.trim();
   compare.onclick=()=>{
     comparing=!comparing;comparisonControls.hidden=!comparing;
     dialog.classList.toggle('ai-comparing',comparing);
-    const title=comparing?'Сравнение стиля':previewTitle;
+    const title=comparing?(task.result.kind==='formatted'?'Сравнение оформления':'Сравнение стиля'):previewTitle;
     head.firstElementChild.textContent=title;
     dialog.setAttribute('aria-label',title);
     compare.textContent=comparing?'К предпросмотру':'Сравнить';
@@ -88,7 +125,7 @@
       layoutButton.textContent=pageLayout?'К быстрому просмотру':'Макет страниц';
       actions.append(layoutButton);
     }
-    const ids=comparing?['replace']:kind==='image'?['copy','save','imageChooseReady']:['copy','save','open','insert','replace'];
+    const ids=comparing?(kind==='formatted'?['insert']:['replace']):kind==='image'?['copy','save','imageChooseReady']:['copy','save','open','insert','replace'];
     for(const id of ids){
       const original=document.getElementById(id);
       if(!original||original.hidden||(id==='insert'&&kind!=='formatted')||(id==='copy'&&kind==='slides'))continue;
@@ -155,6 +192,9 @@
     const currentInsert=actions.querySelector('[data-action="insert"]');
     if(current?.tagName==='IMG'&&current.getAttribute('src')===task.result.data&&currentInsert){
       currentInsert.disabled=original.disabled;
+      const frame=actions.querySelector('[data-action="frame"]');
+      const originalFrame=document.getElementById('imageChooseReady');
+      if(frame){frame.hidden=originalFrame.hidden;frame.disabled=originalFrame.disabled;}
       return;
     }
     observer.disconnect();
@@ -169,7 +209,14 @@
     insert.dataset.action='insert';
     insert.disabled=original.disabled;
     insert.onclick=()=>{dialog.close();original.click();};
-    actions.replaceChildren(insert);
+    const originalFrame=document.getElementById('imageChooseReady');
+    const frame=node('button','Вставить изображение рамкой');
+    frame.type='button';
+    frame.dataset.action='frame';
+    frame.hidden=originalFrame.hidden;
+    frame.disabled=originalFrame.disabled;
+    frame.onclick=()=>{dialog.close();originalFrame.click();};
+    actions.replaceChildren(insert,frame);
   }
   function previewNote(){if(task.result.kind==='formatted'&&task.formatting?.preserve)return 'Предпросмотр использует расчётный макет. При применении настройки «Текущее» сохраняются в исходном документе, кроме свойств из запроса.';return task.result.kind==='formatted'&&task.scope==='selection'?'Предпросмотр выделенного текста. Для оформления остальных заголовков выберите «Весь текст».':'Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.';}
   async function loadSettings(){
@@ -193,6 +240,7 @@
     }
   }
   async function open({requestPrompt}={}){if(!task?.result)return;
+    if(task.result.kind==='image')requestPrompt??=AIRequestHistory.find(task.id)?.request?.prompt;
     requestLine.textContent=requestPrompt?'Запрос — '+requestPrompt:'';
     requestLine.hidden=!requestPrompt;
     comparing=false;comparison=null;onlyChanges.checked=false;comparisonControls.hidden=true;

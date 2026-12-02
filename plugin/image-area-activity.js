@@ -15,7 +15,12 @@
       overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', font:'10px Segoe UI,Arial,sans-serif',
       letterSpacing:'.35px', color:'#265c96', textShadow:'0 1px 2px rgba(255,255,255,.9)' });
     frame.append(label);
-    if (!working) return { label };
+    const size = doc.createElement('span');
+    Object.assign(size.style,{position:'absolute',top:'2px',left:'3px',color:'#164e80',
+      background:'rgba(255,255,255,.92)',borderRadius:'3px',padding:'0 2px',whiteSpace:'nowrap',
+      font:'10px Segoe UI,Arial,sans-serif',pointerEvents:'none'});
+    frame.append(size);
+    if (!working) return { label, size };
 
     const bar = doc.createElement('div'), fill = doc.createElement('div');
     bar.dataset.generationProgress = 'true';
@@ -30,13 +35,29 @@
     if (!reduced) fill.animate([{ transform:'translateX(-120%)' }, { transform:'translateX(380%)' }],
       { duration:2100, easing:'ease-in-out', iterations:Infinity });
     frame.dataset.imageGenerating = 'true';
-    return { label, bar };
+    return { label, bar, size };
   }
 
-  function update({ label, bar }, stage) {
-    label.textContent = stage;
-    bar?.setAttribute('aria-valuetext', stage + '; точный процент не предоставляется генератором');
+  function update(activity, stage) {
+    const { label, bar } = activity;
+    activity.stage = stage || '';
+    label.textContent = activity.stage;
+    if(stage)bar?.setAttribute('aria-valuetext', stage + '; точный процент не предоставляется генератором');
   }
 
-  window.AIImageAreaActivity = { mount, update };
+  function fit({label,bar,size,stage}, box, pixelsWide, pixelsHigh) {
+    const dimensions = box.w.toFixed(1)+' × '+box.h.toFixed(1)+' мм';
+    const compact = pixelsWide < 120 || pixelsHigh < 43;
+    size.textContent = compact ? Math.round(box.w)+'×'+Math.round(box.h) : dimensions;
+    size.style.fontSize = (compact ? 8 : 10)+'px';
+    size.hidden = pixelsWide < 29 || pixelsHigh < 11;
+    label.textContent = compact && stage ? (bar ? 'Генерация' : 'Область') : stage || '';
+    label.style.left = label.style.right = compact ? '2px' : '10px';
+    label.style.fontSize = compact ? '8px' : '10px';
+    label.style.bottom = compact ? '2px' : bar ? '14px' : '7px';
+    label.hidden = pixelsWide < 65 || pixelsHigh < 24;
+    if(bar)bar.hidden = compact;
+    label.parentElement.title = [stage,dimensions].filter(Boolean).join(' · ');
+  }
+  window.AIImageAreaActivity = { mount, update, fit };
 })();

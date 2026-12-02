@@ -11,6 +11,7 @@
   });
   const policy = document.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = 'connect-src ' + (valid ? hostUrl + ' ' + launcherUrl : "'none'");
+  // The R7 SDK loads the plugin's own config.json through XMLHttpRequest.
+  policy.content = "connect-src 'self'" + (valid ? ' ' + hostUrl + ' ' + launcherUrl : '');
   document.head.append(policy);
 })();

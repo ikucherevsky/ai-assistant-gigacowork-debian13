@@ -82,6 +82,7 @@ def collect(backend, doc):
     files[f"etc/r7-ai-assistant-{backend}/endpoints.json"] = (
         json.dumps({"hostPort": 47847, "launcherPort": 47848}, indent=2) + "\n"
     ).encode()
+    files[f"etc/r7-ai-assistant-{backend}/launcher.json"] = b'{\n  "executable": null\n}\n'
     service = (PACKAGING / "r7-ai-assistant-launcher.service").read_text(encoding="utf-8")
     files[f"usr/lib/systemd/user/r7-ai-assistant-{backend}-launcher.service"] = (
         service.replace("@APP@", app_name).replace("@LAUNCHER@", launcher).encode())
@@ -125,7 +126,10 @@ def build_deb(package, version, files, backend=None):
         config, = (name for name in files if name.endswith("/connection-config.js"))
     else:
         config = f"etc/r7-ai-assistant-{backend}/endpoints.json"
-    metadata["conffiles"] = f"/{config}\n".encode()
+    conffiles = [config]
+    if backend:
+        conffiles.append(f"etc/r7-ai-assistant-{backend}/launcher.json")
+    metadata["conffiles"] = "".join(f"/{path}\n" for path in conffiles).encode()
     control_tar = tar_bytes(metadata, {"preinst": 0o755})
     deb = b"!<arch>\n" + ar_member("debian-binary", b"2.0\n") + ar_member("control.tar.gz", control_tar) + ar_member("data.tar.gz", tar_bytes(files))
     return f"{package}_{version}_all.deb", deb

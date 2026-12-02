@@ -3,6 +3,8 @@
   const base = window.AILocalConnection.hostUrl;
   const panelId = crypto.randomUUID();
   let session, task, target, baseline, timer, heartbeat;
+  let connectionError;
+  const reconnectHint = 'Восстановите подключение, чтобы отправить новый запрос.';
   let imageHistory = [], refining = false, previousImage, missingTarget = false;
   let selectedArea, placingArea = false;
   const drafts = new Map(), results = new Map();
@@ -12,6 +14,13 @@
     $('statusMessage').textContent = message;
     $('status').classList.toggle('error', error);
   };
+  function markDisconnected(message) {
+    connectionError = message;
+    $('connection').textContent = 'Связь с Host прервана';
+    $('pair').hidden = false;
+    $('pair').textContent = 'Переподключить';
+    status(connectionError, true);
+  }
   const active = () => ['queued', 'working'].includes(task?.state);
   const notify = message => window.AIAssistantPanelLifetime?.notifyCollapsed?.(message);
   function taskStatus(message, error = false) {
@@ -65,12 +74,11 @@
       : 'Например, установи кегль 18 пт и синий цвет.';
     const help = image && refining
       ? 'По исходному описанию и уточнениям будет создана новая картинка. Композиция может измениться.'
-      : (!image && $('scope').value === 'selection' ? 'Выделите нужный текст на слайде перед запуском.' : '');
+      : (!image && !busy && !active() && $('scope').value === 'selection' ? 'Выделите нужный текст на слайде перед запуском.' : '');
     $('promptHelp').textContent = help;
     $('promptHelp').hidden = !help;
     $('send').hidden = active();
     $('send').disabled = busy || active() || empty;
-    $('pair').disabled = busy || active();
     $('cancel').hidden = !active();
     $('cancel').disabled = busy;
     $('resultPanel').hidden = !ready;
@@ -83,7 +91,7 @@
     $('chooseFirst').textContent = selectedArea ? 'Сбросить область' : 'Выбрать область';
     $('slideAreaStatus').hidden = !image || refining;
     $('slideAreaStatus').textContent = selectedArea
-      ? 'Размер области ' + selectedArea.box.w.toFixed(1) + ' × ' + selectedArea.box.h.toFixed(1) + ' мм.'
+      ? 'Перетащите рамку, чтобы изменить место вставки.'
       : 'Для вставки без рамки щёлкните по слайду и нажмите «Запустить». Если точка не выбрана, изображение появится в центре.';
     $('chooseReady').hidden = !image || task?.state !== 'ready' || !!target?.imageId;
     $('chooseReady').disabled = busy || lockedResult;
@@ -100,6 +108,7 @@
       ? (target?.imageId ? 'Заменить на слайде' : target?.box ? 'Вставить в область' : 'Вставить')
       : 'Применить';
     $('actionDock').hidden = ['insert','chooseReady','refine','retarget'].every(id => $(id).hidden);
+    $('pair').disabled = busy || active();
     $('prompt').disabled = active();
     $('scope').disabled = active();
     const ratioLocked = busy || active() || !!selectedArea;
@@ -129,7 +138,8 @@
     $('ratioLabel').hidden = !image;
     AIRequestHistory.showTime(task?.id);
     if(task?.result) showResult();
-    status(session ? 'Готово к запуску.' : 'Подключение начнётся при первом запуске.');
+    status(connectionError || (session ? 'Готово к запуску.' : 'Подключение начнётся при первом запуске.'),
+      Boolean(connectionError));
     render();
   }
   async function runAction(fn, submission = false) {
@@ -205,12 +215,10 @@
             placingArea = false;
             busy = false;
             render();
+            revealResult(task);
           }
           return;
         }
-        if(scenario==='format')requestAnimationFrame(()=>{
-          const main=document.querySelector('main');main.scrollTop=main.scrollHeight;
-        });
         taskStatus('Оформление готово.');
       } else if (task.state === 'failed') {
         AITraffic.failed(task);
@@ -221,42 +229,66 @@
       else if (active()) status(task.state === 'queued' ? 'Задача в очереди.' : task.progress?.at(-1)?.message || 'Задача в работе.');
     } catch (error) {
       if (task?.id !== id || task.state === 'cancelled' || (!session && task.state === 'failed')) return;
-      if(error.status===401&&active()){ task.state='failed'; task.error=error.message; AIRequestHistory.remember(task); session=undefined; clearInterval(heartbeat); restorePreviousImage(); taskStatus(error.message,true); }
+      if (error.status === 401 && active()) {
+        expireSession(error);
+        render();
+        return;
+      }
       else if(active())status(error.message,true);
       else taskStatus(error.message,true);
     }
     render();
+    revealResult(task);
     if (active()) timer = setTimeout(poll, 1200);
+  }
+  function expireSession(error) {
+    if (active()) {
+      task.state = 'failed';
+      task.error = error.message;
+      AIRequestHistory.remember(task);
+      notify(error.message);
+    }
+    session = undefined;
+    restorePreviousImage();
+    clearInterval(heartbeat);
+    clearTimeout(timer);
+    markDisconnected('Сеанс связи завершён. ' + reconnectHint);
+  }
+  async function checkConnection(current) {
+    const alive = await api('/heartbeat', 'POST', {});
+    if (session !== current) return;
+    if (connectionError && $('statusMessage').textContent === connectionError) status('Презентация подключена.');
+    connectionError = undefined;
+    $('pair').hidden = true;
+    $('connection').textContent = alive.coworkReady
+      ? (current.backend === 'multitool' ? 'MultiTool' : 'GigaCowork') + ' готов'
+      : 'Подключено · ожидается принимающий чат';
   }
   async function pair() {
     clearInterval(heartbeat);
     $('connection').textContent = 'Подключение…';
     if (session) await api('/session', 'DELETE').catch(() => {});
     session = undefined;
-    session = await api('/pair', 'POST', { panelId, title: 'Презентация Р7' });
-    $('pair').textContent = 'Переподключить';
-    const check = async () => {
-      const alive = await api('/heartbeat', 'POST', {});
-      $('connection').textContent = alive.coworkReady ? (session.backend === 'multitool' ? 'MultiTool' : 'GigaCowork') + ' готов' : 'Подключено · ожидается принимающий чат';
-    };
-    await check().catch(error => { session = undefined; throw error; });
-    const current = session;
-    heartbeat = setInterval(() => check().catch(error => {
-      if (session !== current) return;
-      if (error.status === 401) {
-        if (active()) { task.state = 'failed'; task.error = error.message; AIRequestHistory.remember(task); notify(error.message); }
-        session = undefined;
-        restorePreviousImage();
-        clearInterval(heartbeat);
-        clearTimeout(timer);
-        status(error.message, true);
+    const current = session = await api('/pair', 'POST', { panelId, title: 'Презентация Р7' });
+    await checkConnection(current).catch(error => { session = undefined; throw error; });
+    let checking = false;
+    heartbeat = setInterval(async () => {
+      if (checking || session !== current) return;
+      checking = true;
+      try {
+        await checkConnection(current);
+      } catch (error) {
+        if (session !== current) return;
+        if (error.status === 401) expireSession(error);
+        else if (!connectionError) markDisconnected(reconnectHint);
         render();
+      } finally {
+        checking = false;
       }
-      $('connection').textContent = 'Связь с Host прервана';
-    }), 5000);
+    }, 5000);
     status('Презентация подключена.');
   }
-  action('pair', pair);
+  action('pair', () => ensureHostConnection());
   action('send', () => AIRequestHistory.measure(async () => {
     const prompt = $('prompt').value.trim();
     const settings = { scope: $('scope').value, ratio: $('ratio').value,
@@ -563,22 +595,42 @@
   });
   async function ensureHostConnection() {
     const current = session;
-    if (current) await api('/heartbeat', 'POST', {}).catch(error => {
+    if (current) await checkConnection(current).catch(error => {
       if (!error.hostUnavailable && error.status !== 401) throw error;
       if (session === current) {
         clearInterval(heartbeat);
         session = undefined;
       }
     });
-    if (!session) await connectAIHost(pair, status);
+    if (!session) {
+      try {
+        await connectAIHost(pair, status);
+      } catch (error) {
+        markDisconnected(error.message);
+        throw error;
+      }
+    }
   }
-  function connectOnOpen() {
-    if (!active()) void ensureHostConnection().catch(error => {
-      $('connection').textContent = 'Не подключено';
-      status(error.message, true);
+  let hiddenResult;
+  function revealResult(source) {
+    if(source!==task||!['ready','applied'].includes(source?.state))return;
+    if(window.AIAssistantPanelLifetime?.visible()===false){
+      hiddenResult=source;
+      return;
+    }
+    hiddenResult=undefined;
+    requestAnimationFrame(()=>{
+      const button=$(scenario==='image'?'previewOpen':'formatPreviewOpen');
+      if(task===source&&!button.hidden){
+        const main=document.querySelector('main');
+        main.scrollTop=main.scrollHeight;
+      }
     });
   }
-  window.addEventListener('ai-assistant-panel-open', connectOnOpen);
+  function revealOnOpen() {
+    if(hiddenResult)revealResult(hiddenResult);
+  }
+  window.addEventListener('ai-assistant-panel-open', revealOnOpen);
   Asc.plugin.init = async () => {
     try {
       const info = await presentationCommand({ action: 'inspect' });
@@ -586,7 +638,7 @@
       window.__PRESENTATION_PANEL_READY__ = true;
     } catch (error) { status(error.message, true); }
     render();
-    connectOnOpen();
+    revealOnOpen();
   };
   Asc.plugin.button = () => {
     if (!window.AIAssistantPanelLifetime?.hide()) Asc.plugin.executeCommand('close', '');

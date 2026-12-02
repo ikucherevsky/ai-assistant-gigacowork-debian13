@@ -36,8 +36,44 @@
   next.setAttribute('aria-label','Следующий слайд');
   position.setAttribute('aria-live','polite');
   navigation.append(back,previous,position,next);
-  let updateApply;
+  let updateApply, compareMode=false, compareIndex, currentSlides, currentChanges;
+  const compare=make('button','Сравнить');
+  compare.type='button';
+  compare.onclick=()=>{
+    compareMode=!compareMode;
+    compare.textContent=compareMode?'К предпросмотру':'Сравнить';
+    renderSlides(currentSlides,currentChanges,compareIndex??(compareMode?0:undefined),compare);
+  };
+  function makeSurface(slide,applied) {
+    const surface=make('div',null,'ai-presentation-slide-surface');
+    const width=slide.width>0?slide.width:338.67,height=slide.height>0?slide.height:190.5;
+    surface.style.aspectRatio=width+' / '+height;
+    const boxes=slide.selection?[{group:'body',paragraphs:[{text:slide.selection}]}]:(slide.boxes??[]);
+    for(const {group,x,y,w,h,paragraphs} of boxes){
+      const box=make('div',null,'ai-presentation-slide-box');
+      if([x,y,w,h].every(Number.isFinite)&&w>0&&h>0){
+        box.classList.add('positioned');
+        Object.assign(box.style,{left:(x/width*100)+'%',top:(y/height*100)+'%',width:(w/width*100)+'%',minHeight:(h/height*100)+'%'});
+      }
+      const style={...applied.all,...applied[group]};
+      for(const paragraph of paragraphs){
+        const line=make('p',paragraph.text);
+          const size=style.size??paragraph.size??(group==='titles'?30:20);
+        line.style.fontSize=(size*25.4/72/width*100)+'cqw';
+        line.style.fontFamily=style.font??paragraph.font??'';
+        line.style.fontWeight=(paragraph.bold??(group==='titles'))?'700':'400';
+        if(paragraph.italic)line.style.fontStyle='italic';
+        if(style.color||paragraph.color)line.style.color=style.color??paragraph.color;
+        if(style.align)line.style.textAlign=style.align==='both'?'justify':style.align;
+        box.append(line);
+      }
+      surface.append(box);
+    }
+    if(!boxes.length)surface.append(make('p','Текст отсутствует','ai-presentation-slide-empty'));
+    return surface;
+  }
   function renderSlides(slides,changes,index,focus=back) {
+    compareIndex=index;
     output.replaceChildren();
     output.classList.toggle('ai-presentation-slide-grid',index===undefined&&slides.length>1);
     navigation.hidden=index===undefined||slides.length<2;
@@ -47,6 +83,8 @@
     previous.onclick=()=>renderSlides(slides,changes,index-1,previous);
     next.onclick=()=>renderSlides(slides,changes,index+1,next);
     back.onclick=()=>{
+      compareMode=false;
+      compare.textContent='Сравнить';
       renderSlides(slides,changes);
       output.children[index]?.focus();
     };
@@ -56,32 +94,11 @@
       const card=make(index===undefined&&slides.length>1?'button':'section',null,'ai-presentation-slide-card');
       const label=slide.selection?'Выделение · слайд '+slide.number:'Слайд '+slide.number;
       card.append(make('strong',label));
-      const surface=make('div',null,'ai-presentation-slide-surface');
-      const width=slide.width>0?slide.width:338.67,height=slide.height>0?slide.height:190.5;
-      surface.style.aspectRatio=width+' / '+height;
-      const boxes=slide.selection?[{group:'body',paragraphs:[{text:slide.selection}]}]:(slide.boxes??[]);
-      for(const {group,x,y,w,h,paragraphs} of boxes){
-        const box=make('div',null,'ai-presentation-slide-box');
-        if([x,y,w,h].every(Number.isFinite)&&w>0&&h>0){
-          box.classList.add('positioned');
-          Object.assign(box.style,{left:(x/width*100)+'%',top:(y/height*100)+'%',width:(w/width*100)+'%',minHeight:(h/height*100)+'%'});
-        }
-        const style={...changes.all,...changes[group]};
-        for(const paragraph of paragraphs){
-          const line=make('p',paragraph.text);
-          const size=style.size??paragraph.size??(group==='titles'?30:20);
-          line.style.fontSize=(size*25.4/72/width*100)+'cqw';
-          line.style.fontFamily=style.font??paragraph.font??'';
-          line.style.fontWeight=(paragraph.bold??(group==='titles'))?'700':'400';
-          if(paragraph.italic)line.style.fontStyle='italic';
-          if(style.color||paragraph.color)line.style.color=style.color??paragraph.color;
-          if(style.align)line.style.textAlign=style.align==='both'?'justify':style.align;
-          box.append(line);
-        }
-        surface.append(box);
-      }
-      if(!boxes.length)surface.append(make('p','Текст отсутствует','ai-presentation-slide-empty'));
-      card.append(surface);
+      if(compareMode){
+        const grid=make('div',null,'ai-compare-grid');
+        grid.append(make('strong','До'),make('strong','После'),makeSurface(slide,{}),makeSurface(slide,changes));
+        card.append(grid);
+      }else card.append(makeSurface(slide,changes));
       if(card.localName==='button'){card.type='button';card.onclick=()=>renderSlides(slides,changes,offset);}
       output.append(card);
     }
@@ -94,7 +111,7 @@
     (event.key==='ArrowLeft'?previous:next).click();
   });
   image.alt = 'Сгенерированная иллюстрация';
-  header.append(heading,close); body.append(image,output); actions.append(insert,frame);
+  header.append(heading,compare,close); body.append(image,output); actions.append(insert,frame);
   dialog.append(header,request,navigation,body,actions); doc.body.append(dialog);
   close.onclick = () => dialog.close();
   window.AIPresentationPreview = { hide() { if (dialog.open) dialog.close(); } };
@@ -125,6 +142,12 @@
         else apply?.();
       };
     };
+    currentSlides=slides;
+    currentChanges=changes;
+    compareMode=false;
+    compareIndex=undefined;
+    compare.hidden=!slides?.length;
+    compare.textContent='Сравнить';
     if (slides) renderSlides(slides,changes);
     else updateApply();
     frame.hidden = !chooseFrame;

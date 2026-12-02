@@ -135,3 +135,5 @@
 .ai-compare-missing { color: var(--preview-muted); }
 .ai-compare-limit { grid-column: 1 / -1; }
 .ai-comparing :is(.ai-preview-controls, .ai-preview-crumbs, .ai-preview-review) { display: none; }
+
+.ai-format-compare .ai-compare-cell { white-space: pre-wrap; }
