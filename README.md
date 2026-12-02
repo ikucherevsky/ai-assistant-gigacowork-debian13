@@ -2,6 +2,8 @@
 
 Версия `0.3.2+debian13.1`. Комплект предназначен для настольного Р7-Офис с редакторами DOCX и PPTX.
 
+[Продолжение разработки в новом чате и отладка напрямую в Debian](docs/DEBIAN-HANDOFF.md)
+
 ## Комплект и права
 
 - `r7-ai-assistant-r7-plugins_0.3.2+debian13.1_all.deb` устанавливает панель и боковую кнопку в `/opt/r7-office/desktopeditors/editors/sdkjs-plugins/`.
