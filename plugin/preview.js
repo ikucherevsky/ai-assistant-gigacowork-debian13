@@ -125,22 +125,18 @@
       layoutButton.textContent=pageLayout?'К быстрому просмотру':'Макет страниц';
       actions.append(layoutButton);
     }
-    const ids=comparing?(kind==='formatted'?['insert']:['replace']):kind==='image'?['copy','save','imageChooseReady']:['copy','save','open','insert','replace'];
+    const ids=comparing?(kind==='formatted'?['copy','insert']:['copy','replace']):kind==='image'?['copy','save','imageChooseReady']:['copy','save','open','insert','replace'];
     for(const id of ids){
       const original=document.getElementById(id);
-      if(!original||original.hidden||(id==='insert'&&kind!=='formatted')||(id==='copy'&&kind==='slides'))continue;
+      if(!original||original.hidden||(id==='insert'&&kind!=='formatted'))continue;
       const button=node('button');
       button.append(...[...original.childNodes].map(child=>child.cloneNode(true)));
       if(id==='open')button.textContent=kind==='slides'?'Открыть в PPTX':kind==='text'?'Открыть в DOCX':original.textContent;
       button.disabled=original.disabled||(pageLayout&&!settings);
       button.dataset.action=id;
       button.onclick=async event=>{
-        if(id==='copy'){
-          button.disabled=true;
-          try{await AIAssistant.copy();syncActions();}
-          catch(error){AIAssistant.status(error.message,true);button.disabled=false;}
-          return;
-        }
+        if(id==='copy'){await AIAssistant.copy(event);return;}
+        if(id==='open'){await original.onclick(event);return;}
         dialog.close();
         if(id==='save')await original.onclick(event);
         else original.click();
@@ -216,7 +212,11 @@
     frame.hidden=originalFrame.hidden;
     frame.disabled=originalFrame.disabled;
     frame.onclick=()=>{dialog.close();originalFrame.click();};
-    actions.replaceChildren(insert,frame);
+    const copy=node('button','Копировать изображение');
+    copy.type='button';
+    copy.dataset.action='copy';
+    copy.onclick=event=>AIAssistant.copy(event);
+    actions.replaceChildren(copy,insert,frame);
   }
   function previewNote(){if(task.result.kind==='formatted'&&task.formatting?.preserve)return 'Предпросмотр использует расчётный макет. При применении настройки «Текущее» сохраняются в исходном документе, кроме свойств из запроса.';return task.result.kind==='formatted'&&task.scope==='selection'?'Предпросмотр выделенного текста. Для оформления остальных заголовков выберите «Весь текст».':'Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.';}
   async function loadSettings(){

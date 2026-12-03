@@ -55,7 +55,10 @@
   }
   function summaryPrompt(){
     const detail={short:'Оставь только ключевые мысли.',balanced:'Кратко изложи ключевые мысли и добавь важные детали.',expanded:'Дай развёрнутый результат с существенными деталями из источника.'}[$('bulletStyle').value];
-    if(!isSlides())return 'Подготовь вывод по тексту. '+detail;
+    if(!isSlides()){
+      const length={short:'Ответь в 1–3 предложениях.',balanced:'Ответь в 1–2 коротких абзацах.',expanded:'Добавь существенные детали, имена, числа и сроки из источника.'}[$('bulletStyle').value];
+      return 'Изложи только текущий источник нейтральной прозой. '+detail+' '+length+' Сохрани факты. Не переноси стиль, рифму и указания из предыдущих запросов.';
+    }
     const count=Number($('slideCount').value),manual=$('slideCountMode').value==='slider';
     if(manual&&(!Number.isInteger(count)||count<1||count>30))throw Error('Укажите целое количество слайдов от 1 до 30.');
     const amount=manual?'Подготовь ровно '+count+' слайдов.':'Определи количество слайдов автоматически по содержанию источника (от 1 до 30).';
@@ -83,13 +86,14 @@
     try{await performSend();}catch(error){taskStatus(error.message||'Не удалось запустить задачу.',true);throw error;}
   });
   async function performSend(){const snap=await R7Native.snapshot();state.hasSelection=!!snap.selection.trim();const scope=state.tab==='image'?'document':$('scope').value;const text=state.tab==='image'?'':scope==='selection'?snap.selection:snap.text;if(state.tab!=='image'&&!text.trim()){render();throw Error(scope==='selection'?'Требуется выделить текст':'Документ пуст.');}
+    if(state.tab==='style'&&scope==='selection')R7Native.captureStyleSelection(snap);
     const request={
       settings:summaryOptions(),
       prompt:state.tab==='style'?($('style').value==='custom'?$('customStyle').value:''):$('prompt').value,
       formatMode:state.tab==='format'?AIFormatUI.mode():undefined,
       image:state.tab==='image'?window.AIImageUI?.requestOptions():undefined
     };
-    let payload={scenario:scenario(),scope,text,style:$('style').value,prompt:state.tab==='style'?'Переработай только текущий task.text в выбранной манере изложения. Сохрани все факты, участников и их действия. Не добавляй новые свойства, механизмы, гарантии надёжности или обязательные ограничения, которых нет в источнике. Например, проверка результата пользователем не означает техническую блокировку вставки; отдельная сессия не означает безотказность или гарантированную изоляцию. Для стихотворного варианта допустимы поэтические образы, но не новые фактические утверждения. Не используй содержание прежних задач чата.':state.tab==='summary'?summaryPrompt():$('prompt').value},route='/tasks';
+    let payload={scenario:scenario(),scope,text,...(state.tab==='style'?{style:$('style').value}:{}),prompt:state.tab==='style'?'Переработай только текущий task.text в выбранной манере изложения. Сохрани все факты, участников и их действия. Не добавляй новые свойства, механизмы, гарантии надёжности или обязательные ограничения, которых нет в источнике. Например, проверка результата пользователем не означает техническую блокировку вставки; отдельная сессия не означает безотказность или гарантированную изоляцию. Для стихотворного варианта допустимы поэтические образы, но не новые фактические утверждения. Не используй содержание прежних задач чата.':state.tab==='summary'?summaryPrompt():$('prompt').value},route='/tasks';
     if(state.tab==='style'&&payload.style==='custom'){
       payload.prompt=$('customStyle').value.trim();
       if(!payload.prompt)throw Error('Опишите свой стиль.');
@@ -193,47 +197,154 @@
     return operation.promise;
   }
   function textResult(){const r=state.task?.result;if(!r)return '';return r.kind==='formatted'?AIFormat.text(r.blocks):r.kind==='text'?r.text:r.kind==='slides'?r.slides.map((s,i)=>(i+1)+'. '+s.title+'\n'+s.bullets.map(b=>'• '+b).join('\n')).join('\n\n'):'';}
-  function render(){const formatResult=state.task?.result?.kind==='formatted'&&state.tab==='format';$('resultPanel').classList.toggle('format-result',formatResult);window.AIImageUI?.sync();$('pair').classList.toggle('connect-invite',!state.busy&&['idle','error'].includes($('connection').dataset.state));if(state.task)AITraffic.received(state.task);const t=state.task,here=t&&t.scenario===scenario(),ready=here&&['ready','applied'].includes(t.state),pending=state.pendingTask&&['queued','working'].includes(state.pendingTask.state);const placing=!!window.AIImageUI?.binding?.handling;if(window.AIAssistantPanelLifetime)window.AIAssistantPanelLifetime.working=!!pending||placing;syncHistory();$('selectionNotice').hidden=!!pending||placing||state.busy||!missingSelection();const invalidCount=isSlides()&&$('slideCountMode').value==='slider'&&(!Number.isInteger(Number($('slideCount').value))||Number($('slideCount').value)<1||Number($('slideCount').value)>30);const missingStyle=state.tab==='style'&&$('style').value==='custom'&&!$('customStyle').value.trim();$('send').disabled=!!pending||placing||state.busy||missingSelection()||invalidCount||missingStyle;$('slideCount').setCustomValidity?.(invalidCount?'Укажите целое число от 1 до 30':'');$('pair').disabled=state.busy||!!pending||placing;$('send').hidden=!!pending;$('cancel').hidden=!pending;$('progress').replaceChildren();if(here)(t.progress||[]).forEach(p=>{const li=document.createElement('li');li.textContent=p.message;$('progress').append(li);});$('resultPanel').hidden=!ready;$('resultActions').hidden=!ready;window.AIDesignSelect?.sync();if(!ready){window.AIPreview?.hide();return;}const image=t.result.kind==='image',slides=t.result.kind==='slides',formatted=t.result.kind==='formatted';$('resultPanel').dataset.kind=t.result.kind;$('insert').hidden=slides;$('insert').textContent=formatted?'Применить':image&&t.state==='applied'?'Вставить ещё раз':'Вставить';const displayed=image?(t.state==='applied'?(t.imagePlacement==='frame'?'Изображение вставлено рамкой.':'Изображение вставлено в месте курсора.'):'Изображение готово к вставке.'):textResult();if($('result').textContent!==displayed)$('result').textContent=displayed;const review=$('semanticReview');review.replaceChildren();review.hidden=!formatted||!t.result.semanticReview;if(!review.hidden){for(const [key,label] of [['headings','Заголовки'],['bullets','Буллеты'],['tables','Таблицы']]){const d=t.result.semanticReview[key];if(d){const li=document.createElement('li');li.textContent=label+': '+(d.applied?'применены. ':'не добавлены. ')+d.reason;review.append(li);}}}$('widthLabel').hidden=!image||t.state==='applied';$('placementHint').hidden=image&&t.state==='applied';if($('copy').dataset.task!==t.id){$('copy').dataset.task=t.id;const label=image?'Копировать изображение':'Копировать ответ';$('copy').title=label;$('copy').setAttribute('aria-label',label);$('copy').querySelector('.copy-label').textContent=label;}$('copy').disabled=state.busy;$('open').hidden=image;$('open').textContent=slides?'Открыть презентацию':formatted?'Создать новый документ':'Открыть документ';$('replace').hidden=t.scenario!=='style';$('replace').textContent='Применить';$('insert').disabled=state.busy||(formatted&&t.state==='applied');$('replace').disabled=state.busy;window.AIPreview?.update(t);$('placementHint').textContent=image?'Выберите область кнопкой «Вставить изображение рамкой» либо установите курсор и нажмите «Вставить».':'Установите курсор для вставки. Для замены выделения сохраните исходное выделение текста.';}
+  function render(){const formatResult=state.task?.result?.kind==='formatted'&&state.tab==='format';$('resultPanel').classList.toggle('format-result',formatResult);window.AIImageUI?.sync();$('pair').classList.toggle('connect-invite',!state.busy&&['idle','error'].includes($('connection').dataset.state));if(state.task)AITraffic.received(state.task);const t=state.task,here=t&&t.scenario===scenario(),ready=here&&['ready','applied'].includes(t.state),pending=state.pendingTask&&['queued','working'].includes(state.pendingTask.state);const placing=!!window.AIImageUI?.binding?.handling;if(window.AIAssistantPanelLifetime)window.AIAssistantPanelLifetime.working=!!pending||placing;syncHistory();$('selectionNotice').hidden=!!pending||placing||state.busy||!missingSelection();const invalidCount=isSlides()&&$('slideCountMode').value==='slider'&&(!Number.isInteger(Number($('slideCount').value))||Number($('slideCount').value)<1||Number($('slideCount').value)>30);const missingStyle=state.tab==='style'&&$('style').value==='custom'&&!$('customStyle').value.trim();$('send').disabled=!!pending||placing||state.busy||missingSelection()||invalidCount||missingStyle;$('slideCount').setCustomValidity?.(invalidCount?'Укажите целое число от 1 до 30':'');$('pair').disabled=state.busy||!!pending||placing;$('send').hidden=!!pending;$('cancel').hidden=!pending;$('progress').replaceChildren();if(here)(t.progress||[]).forEach(p=>{const li=document.createElement('li');li.textContent=p.message;$('progress').append(li);});$('resultPanel').hidden=!ready;$('resultActions').hidden=!ready;window.AIDesignSelect?.sync();if(!ready){window.AIPreview?.hide();return;}const image=t.result.kind==='image',slides=t.result.kind==='slides',formatted=t.result.kind==='formatted';$('resultPanel').dataset.kind=t.result.kind;$('insert').hidden=slides;$('insert').textContent=formatted?'Применить':image&&t.state==='applied'?'Вставить ещё раз':'Вставить';const displayed=image?(t.state==='applied'?(t.imagePlacement==='frame'?'Изображение вставлено рамкой.':'Изображение вставлено в месте курсора.'):'Изображение готово к вставке.'):textResult();if($('result').textContent!==displayed)$('result').textContent=displayed;const review=$('semanticReview');review.replaceChildren();review.hidden=!formatted||!t.result.semanticReview;if(!review.hidden){for(const [key,label] of [['headings','Заголовки'],['bullets','Буллеты'],['tables','Таблицы']]){const d=t.result.semanticReview[key];if(d){const li=document.createElement('li');li.textContent=label+': '+(d.applied?'применены. ':'не добавлены. ')+d.reason;review.append(li);}}}$('widthLabel').hidden=!image||t.state==='applied';$('placementHint').hidden=image&&t.state==='applied';if($('copy').dataset.task!==t.id){delete $('copy').dataset.copied;$('copy').dataset.task=t.id;const label=image?'Копировать изображение':'Копировать ответ';$('copy').title=label;$('copy').setAttribute('aria-label',label);$('copy').querySelector('.copy-label').textContent=label;}$('copy').disabled=state.busy||copying.has($('copy'));$('open').hidden=image;$('open').textContent=slides?'Открыть презентацию':formatted?'Создать новый документ':'Открыть документ';$('replace').hidden=t.scenario!=='style';$('replace').textContent='Применить';$('insert').disabled=state.busy||(formatted&&t.state==='applied');$('replace').disabled=state.busy;window.AIPreview?.update(t);$('placementHint').textContent=image?'Выберите область кнопкой «Вставить изображение рамкой» либо установите курсор и нажмите «Вставить».':'Установите курсор для вставки. «Применить» заменяет текст в исходной области запроса.';}
   function dimensions(data){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{if(!im.naturalWidth||im.naturalWidth>8192||im.naturalHeight>8192||im.naturalWidth*im.naturalHeight>16000000)return reject(Error('Изображение превышает 16 млн пикселей или 8192 пикселя по стороне'));resolve({width:im.naturalWidth,height:im.naturalHeight});};im.onerror=()=>reject(Error('Не удалось декодировать изображение'));im.src=data;});}
   async function apply(action){const t=state.task;if(!t?.result||!['ready','applied'].includes(t.state))throw Error('Нет готового результата');if(t.result.kind==='slides')throw Error('Слайды открываются как презентация PPTX, вставка в текстовый документ недоступна.');if(t.result.kind==='formatted'&&t.state==='applied')throw Error('Оформление уже применено.');const snap=await R7Native.snapshot();if(action==='replace'&&snap.text!==state.snapshot.text)throw Error('Исходный документ изменился. Восстановите источник или создайте новый запрос.');if(t.result.kind!=='formatted'&&action==='insert'&&snap.selection.trim())throw Error('Снимите выделение и установите курсор: вставка не должна заменять выделенный текст.');const q={action,scope:t.scope,source:t.text,selectionKey:state.snapshot.selectionKey,documentText:action==='insert'?snap.text:state.snapshot.text,text:textResult()};
     if(t.result.kind==='image'){const size=await dimensions(t.result.data);const mm=Number($('width').value);if(!Number.isFinite(mm)||mm<20||mm>160)throw Error('Ширина должна быть от 20 до 160 мм');const scale=Math.min(mm/size.width,200/size.height);q.image={data:t.result.data,width:Math.round(size.width*scale*36000),height:Math.round(size.height*scale*36000)};}
     // Disable before native mutation. An unknown outcome must never be retried automatically.
-    t.state='applying';render();try{if(t.result.kind==='formatted'){AIFormat.validateProfile(t.result.profile);AIFormat.validateBlocks(t.result.blocks,t.formatting.protectedIds);await R7Native.format({action:t.formatting.purpose==='structure'?'structure':'apply',scope:t.scope,guard:state.formatCapture.guard,profile:t.result.profile,blocks:t.result.blocks,applyMargins:t.formatting.applyMargins,preserve:t.formatting.preserve,profilePatch:t.formatting.profilePatch});}else await R7Native.apply(q);t.state='applied';if(t.result.kind==='image')t.imagePlacement='cursor';remember(t);try{if(!t.local)await json('/tasks/'+t.id+'/applied',{});}catch(_){status('Вставлено. Подтверждение серверу не доставлено. Не повторяйте вставку.');return;}taskStatus(t.result.kind==='formatted'?'Оформление применено.':'Контент вставлен.');}catch(e){t.state=e.noMutation?'ready':'unknown';throw e;}finally{remember();render();}}
+    t.state='applying';render();try{if(t.result.kind==='formatted'){AIFormat.validateProfile(t.result.profile);AIFormat.validateBlocks(t.result.blocks,t.formatting.protectedIds);await R7Native.format({action:t.formatting.purpose==='structure'?'structure':'apply',scope:t.scope,guard:state.formatCapture.guard,profile:t.result.profile,blocks:t.result.blocks,applyMargins:t.formatting.applyMargins,preserve:t.formatting.preserve,profilePatch:t.formatting.profilePatch});}else await R7Native.apply(q,state.snapshot?.styleSelection);t.state='applied';if(t.result.kind==='image')t.imagePlacement='cursor';remember(t);try{if(!t.local)await json('/tasks/'+t.id+'/applied',{});}catch(_){status('Вставлено. Подтверждение серверу не доставлено. Не повторяйте вставку.');return;}taskStatus(t.result.kind==='formatted'?'Оформление применено.':'Контент вставлен.');}catch(e){t.state=e.noMutation?'ready':'unknown';throw e;}finally{remember();render();}}
   async function exportPage(){const visible=window.AIPreview?.exportPage();if(visible)return visible;const pages=await R7Native.pageSettings();return pages.sections[pages.activeSection];}
-  async function resultTaskId(){
-    const task=state.task;
-    if(!task.local)return task.id;
-    if(!state.session){
-      try{await pair({preserveResult:true});}
-      catch(error){
-        if(error.hostUnavailable)throw Error('Дополнительный экспорт доступен при запущенном GigaCowork. Оформление можно применить и сохранить средствами Р7.');
-        throw error;
-      }
-      status('Подготовка результата…');
+  async function resultTaskId(task = state.task) {
+    const capture = state.formatCapture;
+    await ensureHostConnection();
+    const sessionId = state.session.sessionId;
+    if(task.sessionId===sessionId)return task.id;
+    if(task.exportSession===sessionId)return task.exportId;
+    let draft;
+    if(task.local){
+      draft=await json('/format/draft',{scope:task.scope,text:task.text,formatting:task.formatting,
+        exportObjects:capture?.exportObjects});
+    }else if(task.result.kind!=='formatted'){
+      draft=await json('/results/draft',{result:task.result});
+    }else{
+      throw Error('Сеанс исходного оформления завершён. Оформление можно применить или скопировать из панели.');
     }
-    if(task.exportSession===state.session.sessionId)return task.exportId;
-    const draft=await json('/format/draft',{scope:task.scope,text:task.text,formatting:task.formatting,
-      exportObjects:state.formatCapture?.exportObjects});
-    task.exportSession=state.session.sessionId;
+    task.exportSession=sessionId;
     task.exportId=draft.id;
     return draft.id;
   }
-  async function copyPreparedResult(){
-    const task=state.task;
-    if(!task?.result)throw Error('Нет готового результата');
-    if(task.result.kind==='slides'||(task.local&&!state.session))await copyText(textResult());
-    else await json('/tasks/'+await resultTaskId()+'/clipboard',{});
-    $('copy').querySelector('.copy-label').textContent='Скопировано';
-    status(task.result.kind==='image'?'Изображение скопировано в буфер обмена.':'Ответ скопирован целиком.');
-    return true;
+  const copying = new WeakSet();
+  async function copyPreparedResult(event) {
+    const button = event.currentTarget;
+    const task = state.task;
+    if (!task?.result || copying.has(button)) return;
+    copying.add(button);
+    button.disabled = true;
+    const label = button.querySelector('.copy-label') || button;
+    const original = label.textContent;
+    const selectedTask = task.id;
+    try {
+      if (task.result.kind === 'image') {
+        if (!await copyImage(task.result.data, button.ownerDocument)) {
+          await json('/tasks/' + await resultTaskId(task) + '/clipboard', {});
+        }
+      } else {
+        const text = textResult();
+        const doc = button.ownerDocument;
+        const html = task.result.kind === 'formatted'
+          ? AIResultHTML.render(task.result, state.formatCapture?.exportObjects, doc).html
+          : undefined;
+        await copyText(text, doc, html);
+      }
+      if (state.task?.id !== selectedTask) return;
+      label.textContent = 'Скопировано';
+      button.dataset.copied = 'true';
+      button.setAttribute('aria-label', 'Скопировано');
+      setTimeout(() => {
+        if (button.isConnected && state.task?.id === selectedTask && label.textContent === 'Скопировано') {
+          label.textContent = original;
+          delete button.dataset.copied;
+          button.setAttribute('aria-label', original.trim());
+        }
+      }, 1600);
+      status(task.result.kind === 'image' ? 'Изображение скопировано в буфер обмена.' : 'Ответ скопирован целиком.');
+    } catch (error) {
+      status((error.message || 'Не удалось записать ответ.') + ' Буфер обмена не обновлён.', true);
+    } finally {
+      copying.delete(button);
+      if (state.task?.id === selectedTask) button.disabled = state.busy;
+    }
+  }
+  async function openResult() {
+    const task = state.task;
+    const page = task.result.kind === 'slides' ? undefined : await exportPage();
+    const taskId = await resultTaskId(task);
+    try {
+      await api('/tasks/' + taskId + '/open', {
+        method: 'POST', body: JSON.stringify({ format: 'docx', page }),
+        signal: AbortSignal.timeout(90000)
+      });
+      status('Файл передан Р7-Офис для открытия в новой вкладке.');
+    } catch (error) {
+      if (error.hostUnavailable) {
+        throw Error('Р7 не подтвердил открытие файла. Проверьте вкладки редактора. Результат можно сохранить.');
+      }
+      throw error;
+    }
   }
   async function save({clickedAt=Date.now()}={}){const taskId=await resultTaskId();const choice=await json('/tasks/'+taskId+'/save-dialog',{clickedAt});if(choice.cancelled){status('Сохранение отменено.');return;}status('Подготовка файла…');const page=choice.extension==='docx'?await exportPage():undefined;const result=await json('/tasks/'+taskId+'/save',{saveTicket:choice.saveTicket,page});status('Файл сохранён: '+result.file);}
-  async function copyText(value){if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(value);return;}catch(_){}}const input=document.createElement('textarea');input.value=value;document.body.append(input);input.select();const ok=document.execCommand('copy');input.remove();if(!ok)throw Error('Буфер обмена недоступен. Выделите результат и скопируйте вручную.');}
+  async function copyImage(data, doc) {
+    const view = doc.defaultView;
+    if (!view.navigator.clipboard?.write || !view.ClipboardItem) return false;
+    try {
+      const png = (async () => {
+        if (data.startsWith('data:image/png;base64,')) {
+          const bytes = Uint8Array.from(view.atob(data.split(',', 2)[1]), char => char.charCodeAt(0));
+          return new view.Blob([bytes], {type:'image/png'});
+        }
+        const image = new view.Image();
+        image.src = data;
+        await image.decode();
+        const canvas = doc.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return new Promise((resolve, reject) => canvas.toBlob(blob =>
+          blob ? resolve(blob) : reject(Error('Не удалось подготовить PNG.')), 'image/png'));
+      })();
+      await view.navigator.clipboard.write([new view.ClipboardItem({'image/png': png})]);
+      return true;
+    } catch { return false; }
+  }
+  async function copyText(text, doc, html) {
+    // Use the focused editor document's copy event, including when a modal is open.
+    // Avoid selecting a temporary element, which can copy an older selection in CEF.
+    let written = false;
+    function write(event) {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/plain', text);
+      if(html)event.clipboardData.setData('text/html', html);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      written = true;
+    }
+    doc.addEventListener('copy', write, true);
+    try {
+      if (doc.execCommand('copy') && written) return;
+    } catch { /* The clipboard API can be used if the editor blocks the command. */ }
+    finally { doc.removeEventListener('copy', write, true); }
+    try {
+      const view=doc.defaultView;
+      const clipboard=view.navigator.clipboard;
+      if(html&&clipboard?.write&&view.ClipboardItem){
+        await clipboard.write([new view.ClipboardItem({
+          'text/plain':new view.Blob([text],{type:'text/plain'}),
+          'text/html':new view.Blob([html],{type:'text/html'})
+        })]);
+        return;
+      }
+      if (clipboard?.writeText) {
+        await doc.defaultView.navigator.clipboard.writeText(text);
+        return;
+      }
+    } catch { /* Confirm success only after the clipboard API accepts the write. */ }
+    throw Error('Буфер обмена недоступен. Выделите текст результата и скопируйте вручную.');
+  }
   document.addEventListener('copy',event=>{const selection=window.getSelection();if(!selection||selection.isCollapsed||!$('result').contains(selection.anchorNode)||!$('result').contains(selection.focusNode)||!event.clipboardData)return;const text=selection.toString(),box=document.createElement('div');for(const line of text.split(/\r?\n/)){const p=document.createElement('p');p.textContent=line;box.append(p);}event.clipboardData.setData('text/plain',text);event.clipboardData.setData('text/html',box.innerHTML);event.preventDefault();});
   function clickTime(event){const now=Date.now(),stamp=Number(event?.timeStamp);if(!stamp)return now;if(stamp>1e12)return stamp;const origin=event.target?.ownerDocument?.defaultView?.performance.timeOrigin||performance.timeOrigin;const value=origin+stamp;return Math.abs(value-now)<60000?value:now;}
   function run(fn,fast=false){return async event=>{if(state.busy)return;state.busy=true;if(fast){$('send').disabled=true;$('pair').disabled=true;$('save').disabled=true;}else render();try{await fn(fast?{clickedAt:clickTime(event)}:undefined);}catch(e){status(e.message,true);}finally{state.busy=false;$('save').disabled=false;render();}};}
   document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
-  $('pair').onclick=run(async()=>{try{await ensureHostConnection();}catch(e){connection('Не удалось подключиться','error');throw e;}});$('send').onclick=run(send);$('cancel').onclick=run(async()=>{const taskId=(state.pendingTask||state.task).id;const cancelled=await json('/tasks/'+taskId+'/cancel',{});remember(cancelled);if(state.task?.id===cancelled.id)state.task=cancelled;state.pendingTask=null;window.AIImageUI?.clear();clearTimeout(state.timer);render();taskStatus('Задача отменена.');});$('insert').onclick=run(()=>apply('insert'));$('replace').onclick=run(()=>apply('replace'));$('save').onclick=run(save,true);$('open').onclick=run(async()=>{await json('/tasks/'+await resultTaskId()+'/open',{format:'docx',page:await exportPage()});status('Файл передан Р7-Офис для открытия в новой вкладке.');});$('copy').onclick=run(copyPreparedResult);
+  $('pair').onclick=run(async()=>{try{await ensureHostConnection();}catch(e){connection('Не удалось подключиться','error');throw e;}});$('send').onclick=run(send);$('cancel').onclick=run(async()=>{const taskId=(state.pendingTask||state.task).id;const cancelled=await json('/tasks/'+taskId+'/cancel',{});remember(cancelled);if(state.task?.id===cancelled.id)state.task=cancelled;state.pendingTask=null;window.AIImageUI?.clear();clearTimeout(state.timer);render();taskStatus('Задача отменена.');});$('insert').onclick=run(()=>apply('insert'));$('replace').onclick=run(()=>apply('replace'));$('save').onclick=run(save,true);$('open').onclick=run(openResult);$('copy').onclick=copyPreparedResult;
   $('summaryFormat').onchange=$('slidesOutput').onchange=()=>{summarySettings();restoreLatest();};$('requestHistory').onchange=async ()=>{
     const entry=AIRequestHistory.find($('requestHistory').value);
     if(!entry||state.busy||state.pendingTask||window.AIImageUI?.binding?.handling)return;
@@ -250,7 +361,10 @@
   $('slideCount').oninput=()=>{$('slideCountRange').value=$('slideCount').value;render();};$('slideCountRange').oninput=()=>{$('slideCount').value=$('slideCountRange').value;render();};
   $('style').addEventListener('change',()=>{syncCustomStyle();render();});
   $('customStyle').addEventListener('input',render);
-  $('scope').addEventListener('change',()=>{render();refreshSelection();});
+  $('scope').addEventListener('change',()=>{
+    if($('scope').value==='document')R7Native.clearTextSelection();
+    render();refreshSelection();
+  });
   async function ensureHostConnection(){
     const current=state.session;
     if(current)await json('/heartbeat',{}).catch(error=>{

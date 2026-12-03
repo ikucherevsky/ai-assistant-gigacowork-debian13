@@ -1,6 +1,6 @@
 # AI Assistant для Р7-Офис и GigaCowork на Debian 13
 
-В репозитории есть исходники AI Assistant для настольного Р7-Офис. Актуальная версия — [`0.3.2+debian13.7`](https://github.com/ikucherevsky/ai-assistant-gigacowork-debian13/releases/tag/v0.3.2%2Bdebian13.7). Комплект содержит Host для GigaCowork и панели для DOCX/PPTX. Настольный Р7-Офис и GigaCowork должны быть установлены на рабочем компьютере. Перед проверкой войдите в GigaCowork и убедитесь, что модель отвечает в рабочей области.
+В репозитории есть исходники AI Assistant для настольного Р7-Офис. Актуальная версия — [`0.3.2+debian13.8`](https://github.com/ikucherevsky/ai-assistant-gigacowork-debian13/releases/tag/v0.3.2%2Bdebian13.8). Комплект содержит Host для GigaCowork и панели для DOCX/PPTX. Настольный Р7-Офис и GigaCowork должны быть установлены на рабочем компьютере. Перед проверкой войдите в GigaCowork и убедитесь, что модель отвечает в рабочей области.
 
 ## Установка
 
@@ -11,8 +11,8 @@
    ```bash
    sha256sum -c SHA256SUMS
    sudo apt install \
-     ./r7-ai-assistant-r7-plugins_0.3.2+debian13.7_all.deb \
-     ./r7-ai-assistant-host-gigacowork_0.3.2+debian13.7_all.deb
+     ./r7-ai-assistant-r7-plugins_0.3.2+debian13.8_all.deb \
+     ./r7-ai-assistant-host-gigacowork_0.3.2+debian13.8_all.deb
    systemctl --user daemon-reload
    node /usr/share/r7-ai-assistant-host-gigacowork/server/debian-launcher.mjs desktop-login
    systemctl --user restart r7-ai-assistant-gigacowork-launcher.service
@@ -40,7 +40,7 @@
 curl -fsS http://127.0.0.1:47847/health
 ```
 
-Ожидаются `"ok":true`, `"backend":"gigacowork"` и версия `0.3.2+debian13.7`. Для установки, настройки загрузчика, переноса портов и диагностики используйте файл `INSTALL-DEBIAN13.md` из скачанного комплекта. Для проверки DOCX/PPTX через CDP используйте [инструкцию передачи проекта](docs/DEBIAN-HANDOFF.md).
+Ожидаются `"ok":true`, `"backend":"gigacowork"` и версия `0.3.2+debian13.8`. Для установки, настройки загрузчика, переноса портов и диагностики используйте файл `INSTALL-DEBIAN13.md` из скачанного комплекта. Для проверки DOCX/PPTX через CDP используйте [инструкцию передачи проекта](docs/DEBIAN-HANDOFF.md).
 
 ## Сборка
 

@@ -2,7 +2,7 @@ name: Publish GigaCowork packages for Debian 13
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/publish-gigacowork.yml']
+    paths: ['package.json', '.github/workflows/publish-gigacowork.yml']
 permissions:
   contents: write
 jobs:

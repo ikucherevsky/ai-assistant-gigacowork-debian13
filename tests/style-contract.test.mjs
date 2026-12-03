@@ -24,6 +24,9 @@ test('ошибка провайдера завершает только зада
     const error={name:'UnknownError',data:{message:'{"error":{"code":"billing_not_active"}}'}};
     const notify=sessionID=>hooks.event({event:{type:'session.error',properties:{sessionID,error}}});
     await waitFor(first.id);
+    // A task becomes visible after claim, before promptAsync necessarily runs.
+    for(let i=0;i<50&&!prompts.length;i++)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.deepEqual(prompts,[model]);
     await notify('other-chat');
     assert.equal(first.state,'working');
     await notify(ctx.sessionID);
