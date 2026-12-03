@@ -20,6 +20,7 @@ export function createDispatch({pending,claim,status,progress,submit,fail,prompt
         'Если редактор недоступен или генератор вернул ошибку, вызови r7_ai_host_fail_task и заверши ответ. При сбое подключения повтором управляет Host.'
       );
     }else{
+      if(task.scenario==='summary')instructions.push('Суммаризируй только текущий источник нейтральной прозой. Требование о глубине из текущего запроса меняет объём сведений, сохраняя прозу.');
       if(task.scenario==='style')instructions.push('Это изменение манеры изложения: требуется kind=text и ПОЛНЫЙ текст, не formatted/profile/blocks.');
       instructions.push('Выполни задачу и верни результат через r7_ai_host_submit_result.');
     }

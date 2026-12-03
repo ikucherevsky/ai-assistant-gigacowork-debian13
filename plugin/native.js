@@ -14,21 +14,74 @@
     var q=Asc.scope.aiAssistant,d=Api.GetDocument(),logic=d.Document,text=d.GetAllParagraphs().map(function(p){return p.GetText()}).join('\n');
     if(q.action!=='insert'&&text!==q.documentText)return {ok:false,mutated:false,error:'Исходный документ изменился. Восстановите источник или создайте новый запрос.'};
     if(q.action==='replace'){
-      var range=d.GetRangeBySelect(),selected=range&&d.Document.IsTextSelectionUse()?range.GetText():'';
+      var range=d.GetRangeBySelect(),selected=range&&logic.IsTextSelectionUse()?range.GetText():'';
       var key=JSON.stringify(d.GetAllParagraphs().filter(function(p){return p.Paragraph.Selection&&p.Paragraph.Selection.Use;}).map(function(p){return [p.Paragraph.Get_Id(),p.Paragraph.Selection.StartPos,p.Paragraph.Selection.EndPos];}));
-      if(q.scope==='selection'&&(selected!==q.source||key!==q.selectionKey))return {ok:false,mutated:false,error:'Выделение изменилось. Повторно выделите исходный текст или создайте запрос заново.'};
-      if(q.scope==='document'){
-        if(typeof d.GetAllDrawingObjects==='function'&&d.GetAllDrawingObjects().length)return {ok:false,error:'Есть графические объекты. Используйте вставку результата.'};
-        // A whole-document rewrite is intentionally restricted to simple text.
-        for(var i=0;i<d.GetElementsCount();i++){
-          var el=d.GetElement(i);if(el.GetClassType()!=='paragraph')return {ok:false,error:'Есть таблицы или сложные объекты. Используйте вставку результата.'};
-          for(var j=0;j<el.GetElementsCount();j++){
-            var child=el.GetElement(j);if(child.GetClassType()!=='run')return {ok:false,error:'Есть поля, ссылки или сложные объекты. Используйте вставку результата.'};
-            if(typeof child.GetAllDrawingObjects==='function'&&child.GetAllDrawingObjects().length)return {ok:false,error:'Есть графические объекты. Используйте вставку результата.'};
+      if(q.scope==='selection'&&(selected!==q.source||key!==q.selectionKey))return {ok:false,mutated:false,error:'Исходный фрагмент изменился. Результат можно вставить отдельно.'};
+      if(logic.Document_Is_SelectionLocked?.(AscCommon.changestype_Paragraph_Content)){
+        return {ok:false,mutated:false,error:'Редактирование исходной области заблокировано.'};
+      }
+      var images=d.GetAllImages?.()||[];
+      var drawings=d.GetAllDrawingObjects?.()||[];
+      if(images.length||drawings.length){
+        // Edit only text runs. Keep image elements, paragraph anchors and wrapper objects in place.
+        var targets=q.scope==='selection'?range.GetAllParagraphs():d.GetAllParagraphs();
+        var spans=[];
+        var textTypes=new Set([para_Text,para_Space,para_Tab]);
+        for(var item of targets){
+          var paragraph=item.Paragraph, ps=paragraph.Selection;
+          if(q.scope==='selection'&&!ps?.Use)continue;
+          var first=q.scope==='selection'?Math.min(ps.StartPos,ps.EndPos):0;
+          var last=q.scope==='selection'?Math.max(ps.StartPos,ps.EndPos):paragraph.Content.length-1;
+          for(var r=first;r<=last;r++){
+            var run=paragraph.Content[r];
+            if(run?.GetType?.()!==para_Run||!Array.isArray(run.Content))continue;
+            var rs=run.Selection;
+            if(q.scope==='selection'&&(r===first||r===last)&&!rs?.Use){
+              return {ok:false,mutated:false,error:'Не удалось точно определить границу выделенного текста. Результат можно вставить отдельно.'};
+            }
+            var begin=q.scope==='selection'&&rs?.Use?Math.min(rs.StartPos,rs.EndPos):0;
+            var end=q.scope==='selection'&&rs?.Use?Math.max(rs.StartPos,rs.EndPos):run.Content.length;
+            for(var i=begin;i<end;){
+              if(!textTypes.has(run.Content[i]?.Type)){i++;continue;}
+              var at=i++;
+              while(i<end&&textTypes.has(run.Content[i]?.Type))i++;
+              spans.push({run,at,length:i-at});
+            }
           }
         }
-        if(typeof d.GetAllImages==='function'&&d.GetAllImages().length)return {ok:false,error:'Есть изображения. Используйте вставку результата.'};
-        if(typeof d.Document.SelectAll!=='function')return {ok:false,error:'Замена всего документа не поддерживается этой версией Р7. Используйте вставку.'};d.Document.SelectAll();
+        if(!spans.length)return {ok:false,mutated:false,error:'В исходной области нет текста для замены.'};
+        var remaining=q.text.match(/\S+\s*/gu)||[], total=spans.reduce((sum,span)=>sum+span.length,0);
+        var consumed=0, previous=0;
+        var replacements=spans.map(function(span){
+          consumed+=span.length;
+          var next=Math.round(remaining.length*consumed/total);
+          var value=remaining.slice(previous,next).join('').replace(/\r?\n/g,' ');
+          previous=next;
+          return {...span,value};
+        });
+        logic.StartAction(AscDFH.historydescription_Document_InsertContent ?? AscDFH.historydescription_Document_AddSectionBreak);
+        try{
+          for(var span of replacements.reverse()){
+            span.run.RemoveFromContent(span.at,span.length);
+            if(span.value)span.run.AddText(span.value,span.at);
+          }
+          logic.RemoveSelection();
+          logic.Recalculate?.();
+          logic.UpdateSelection?.();
+        }finally{logic.FinalizeAction();}
+        return {ok:true};
+      }
+      if(q.scope==='document'){
+        // Keep complex non-drawing structures intact.
+        for(var i=0;i<d.GetElementsCount();i++){
+          var el=d.GetElement(i);
+          if(el.GetClassType()!=='paragraph')return {ok:false,mutated:false,error:'Есть таблицы или сложные объекты. Результат можно вставить отдельно.'};
+          for(var j=0;j<el.GetElementsCount();j++){
+            if(el.GetElement(j).GetClassType()!=='run')return {ok:false,mutated:false,error:'Есть поля, ссылки или сложные объекты. Результат можно вставить отдельно.'};
+          }
+        }
+        if(typeof logic.SelectAll!=='function')return {ok:false,mutated:false,error:'Эта версия Р7 не поддерживает замену всего документа.'};
+        logic.SelectAll();
       }
     }
     if(q.action==='insert'){
@@ -206,6 +259,38 @@
     }
   }
 
-  window.R7Native={captureImageCursor,releaseImageCursor,insertImageAtCursor,preloadImage:preloadImage,selection:function(){var logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;if(logic&&typeof logic.IsTextSelectionUse==='function'&&typeof logic.GetSelectedText==='function'){return Promise.resolve({ok:true,hasSelection:!!(logic.IsTextSelectionUse()&&(logic.GetSelectedText()||'').trim())});}return command(selection,false);},format:format,checkpoint:checkpoint,restoreCheckpoint:restoreCheckpoint,pageSettings:function(){return readDocument(pageSettings);},snapshot:function(){return readDocument(snapshot);},apply:async function(q){if(q.image)await preloadImage(q.image.data);return command(apply,true,q);}};
+  function captureStyleSelection(snapshot) {
+    const logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;
+    if(logic?.IsTextSelectionUse()&&typeof logic.GetSelectionState==='function'){
+      Object.defineProperty(snapshot,'styleSelection',{value:{logic,state:logic.GetSelectionState()}});
+    }
+  }
+
+  async function applyWithSelection(q,anchor) {
+    if(q.image)await preloadImage(q.image.data);
+    if(q.action!=='replace'||q.scope!=='selection'||!anchor)return command(apply,true,q);
+    const logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;
+    if(logic!==anchor.logic)throw Object.assign(Error('Исходный документ закрыт.'),{noMutation:true});
+    const current=logic.GetSelectionState();
+    try{
+      logic.SetSelectionState(anchor.state);
+      return await command(apply,true,q);
+    }catch(error){
+      if(error.noMutation){
+        logic.SetSelectionState(current);
+        logic.UpdateSelection?.();
+      }
+      throw error;
+    }
+  }
+
+  function clearTextSelection(){
+    const logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;
+    if(logic?.IsTextSelectionUse()){
+      logic.RemoveSelection();
+      logic.UpdateSelection?.();
+    }
+  }
+  window.R7Native={clearTextSelection,captureStyleSelection,captureImageCursor,releaseImageCursor,insertImageAtCursor,preloadImage:preloadImage,selection:function(){var logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;if(logic&&typeof logic.IsTextSelectionUse==='function'&&typeof logic.GetSelectedText==='function'){return Promise.resolve({ok:true,hasSelection:!!(logic.IsTextSelectionUse()&&(logic.GetSelectedText()||'').trim())});}return command(selection,false);},format:format,checkpoint:checkpoint,restoreCheckpoint:restoreCheckpoint,pageSettings:function(){return readDocument(pageSettings);},snapshot:function(){return readDocument(snapshot);},apply:applyWithSelection};
 })();
 

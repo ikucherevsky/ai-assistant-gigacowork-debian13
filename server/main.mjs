@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {mkdir,writeFile,stat} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import {Store,equal,secret} from './store.mjs';
+import {Store,equal,secret,validateResult} from './store.mjs';
 import {createMcp} from './mcp.mjs';
 import {presentation} from './presentation.mjs';
 import * as windows from './windows.mjs';
@@ -141,6 +141,16 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
           }
         }
         return json(task);
+      }
+      if(req.method==='POST'&&url.pathname==='/results/draft'){
+        const result=body.result;
+        const scenario={text:'summary',slides:'presentation',image:'image'}[result?.kind];
+        if(!scenario||qaWeb)return json({error:'Результат недоступен для восстановления'},400);
+        validateResult({scenario,scope:'document'},result);
+        const t=store.task(s,{scenario,scope:'document',text:result.kind==='image'?'':'Восстановленный результат'});
+        t.result=result;
+        t.state='ready';
+        return json({id:t.id});
       }
       if(req.method==='POST'&&url.pathname==='/format/draft'){
         const t=store.task(s,{...body,scenario:'format'});t.result={kind:'formatted',profile:t.formatting.profile,blocks:t.formatting.sourceBlocks};t.state='ready';return json(t);

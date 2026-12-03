@@ -193,6 +193,9 @@ select, input:not([type="checkbox"],[type="range"],[type="radio"]) { min-height:
 .result-heading-actions button:hover { background: var(--design-hover); }
 .result-heading-actions #copy { padding-inline: 7px; }
 .result-heading-actions #copy svg { margin-right: 0; }
+.result-heading-actions #copy[data-copied="true"] { color: #176f55; }
+.result-heading-actions #copy[data-copied="true"] svg { display: none; }
+.result-heading-actions #copy[data-copied="true"]::before { content: '✓'; display: inline-block; width: 14px; }
 .result-heading-actions #copy .copy-label {
   position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
@@ -527,7 +530,7 @@ main #historyControls { padding-inline: 0; border-color: var(--design-line); }
 #formatControls .format-heading-row > strong { color: #4f62d6; }
 [data-editor-theme$="dark"] #formatControls .format-heading-row > strong { color: #a7b5ff; }
 #formatControls .format-heading-row { border-color: var(--design-line); }
-.format-result :is(#copy, #result, #save, #placementHint) { display: none; }
+.format-result :is(#result, #save, #placementHint) { display: none; }
 .format-result .actions {
   display: flex;
   flex-wrap: wrap;

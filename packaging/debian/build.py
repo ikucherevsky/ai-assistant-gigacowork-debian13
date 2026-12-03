@@ -104,7 +104,7 @@ def build_deb(package, version, files, backend=None):
     conflicts = "r7-ai-assistant-host"
     label = "AI Assistant panels for R7 Desktop Editors"
     if backend:
-        depends = "Depends: nodejs (>= 20.19.0), zenity, libglib2.0-bin\nRecommends: wl-clipboard | xclip\n"
+        depends = "Depends: nodejs (>= 20.19.0), zenity, libglib2.0-bin\nRecommends: wl-clipboard, xclip\n"
         other = next(key for key in BACKENDS if key != backend)
         conflicts += ", r7-ai-assistant-host-" + other
         label = "AI Assistant Host and launcher for " + BACKENDS[backend]

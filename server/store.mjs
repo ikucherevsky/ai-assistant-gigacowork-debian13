@@ -30,7 +30,8 @@ export class Store {
   }
   heartbeat(s){s.seen=this.now();}
   task(s,input){
-    const {scenario,scope,text,prompt='',style='official'}=input;
+    const {scenario,scope,text,prompt=''}=input;
+    const style=scenario==='style'?(input.style??'official'):undefined;
     if(!SCENARIOS.includes(scenario)||!['selection','document'].includes(scope)||typeof text!=='string'||text.length>250000||typeof prompt!=='string'||prompt.length>8000) throw Error('Некорректная задача или превышен лимит');
     if(scenario!=='image'&&!text.trim())throw Error('Нет текста для обработки');
     if(['image','questions'].includes(scenario)&&!prompt.trim())throw Error('Введите запрос');
